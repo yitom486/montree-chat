@@ -1,0 +1,290 @@
+import { Component, useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
+import { LayoutGrid, PanelRightOpen } from 'lucide-react'
+import { COMPONENT_UI_MAX_SUBMIT_BYTES, type GenUiElement, type GenUiSpec, type PresentGenUi } from '@yitom/contracts'
+import { ArtifactZoomSurface } from '../artifact-zoom-surface.js'
+import { Button } from '../button.js'
+import { cn } from '../cn.js'
+import type { GenerativeSubmitPayload } from '../component-ui-card.js'
+import {
+  RESULT_CARD_HEADER,
+  RESULT_CARD_ICON,
+  RESULT_CARD_SUMMARY,
+  resultCardClassName,
+} from '../result-card.js'
+import { DEFAULT_GEN_UI_CATALOG } from './gen-ui-catalog.js'
+import {
+  collectInitialGenUiState,
+  type GenUiCardProps,
+  type GenUiCatalog,
+  type GenUiRuntimeContext,
+  type GenUiState,
+} from './gen-ui-types.js'
+
+const MAX_RENDER_DEPTH = 16
+
+function collectFieldLabels(spec: GenUiSpec): Map<string, string> {
+  const labels = new Map<string, string>()
+  for (const [elId, el] of Object.entries(spec.elements)) {
+    const p = el.props ?? {}
+    const fieldId = typeof p.id === 'string' && p.id.trim() ? p.id.trim() : elId
+    if (typeof p.label === 'string' && p.label.trim()) {
+      labels.set(fieldId, p.label.trim())
+    }
+  }
+  return labels
+}
+
+function normalizeStateForSelections(state: GenUiState): Record<string, string | string[]> {
+  const out: Record<string, string | string[]> = {}
+  for (const [key, val] of Object.entries(state)) {
+    if (Array.isArray(val)) {
+      out[key] = val.map((item) => String(item))
+    } else if (val === null || val === undefined) {
+      out[key] = ''
+    } else if (typeof val === 'object') {
+      out[key] = JSON.stringify(val)
+    } else {
+      out[key] = String(val)
+    }
+  }
+  return out
+}
+
+/** 纯函数：将 GenUI 交互态 + 按钮负载组装成可读展示文案与发给模型的后续输入 */
+export function buildGenUiSubmitPayload(
+  result: Pick<PresentGenUi, 'id' | 'title'>,
+  threadId: string,
+  state: GenUiState,
+  fieldLabels?: Map<string, string>,
+  extraPayload?: Record<string, unknown>,
+  buttonLabel?: string,
+): GenerativeSubmitPayload {
+  const merged: GenUiState = { ...state, ...(extraPayload ?? {}) }
+  const selections = normalizeStateForSelections(merged)
+  const entries = Object.entries(selections)
+  const displayParts = entries.map(([key, value]) => {
+    const label = fieldLabels?.get(key) ?? key
+    const text = Array.isArray(value) ? (value.length ? value.join('、') : '（未选）') : value || '（空）'
+    return `${label}=${text}`
+  })
+  const actionPrefix = buttonLabel && buttonLabel !== '确认' ? `「${buttonLabel}」` : ''
+  const displayText =
+    displayParts.length > 0
+      ? `已提交${actionPrefix}（来自「${result.title}」）：${displayParts.join('；')}`
+      : `已点击${actionPrefix || '确认'}（来自「${result.title}」）`
+
+  const promptLines = [
+    `[gen-ui-submit resultId=${result.id}]`,
+    `界面「${result.title}」的用户交互提交${actionPrefix ? `（动作：${buttonLabel}）` : ''}：`,
+    ...(entries.length > 0
+      ? entries.map(([key, value]) => `- ${key}: ${Array.isArray(value) ? value.join(', ') : value}`)
+      : ['- action: confirm']),
+    '请基于以上交互结果继续回复（同一会话的后续回合）。',
+  ]
+
+  return {
+    resultId: result.id,
+    threadId,
+    title: result.title,
+    selections,
+    displayText,
+    promptText: promptLines.join('\n'),
+  }
+}
+
+class GenUiErrorBoundary extends Component<{ children: ReactNode }, { failed: string | null }> {
+  state = { failed: null as string | null }
+  static getDerivedStateFromError(error: unknown) {
+    return { failed: error instanceof Error ? error.message : '渲染失败' }
+  }
+  componentDidCatch() {}
+  render() {
+    if (this.state.failed) {
+      return (
+        <p className="rounded-md border border-destructive/30 bg-destructive/5 px-2.5 py-2 text-[11px] text-muted-foreground">
+          该交互界面渲染失败（{this.state.failed.slice(0, 120)}），可重试或改用普通回复。
+        </p>
+      )
+    }
+    return this.props.children
+  }
+}
+
+function UnknownGenUiElement({ type, children }: { type: string; children?: ReactNode }) {
+  return (
+    <div
+      className="rounded-lg border border-dashed border-border/60 bg-muted/25 px-2.5 py-2 text-[11px] text-muted-foreground"
+      data-testid="gen-ui-unknown"
+    >
+      <p className="font-mono text-[10px]">未注册组件：{type}（已容错跳过）</p>
+      {children ? <div className="mt-1.5 space-y-1.5">{children}</div> : null}
+    </div>
+  )
+}
+
+function renderGenUiElement(
+  elementId: string,
+  elements: Record<string, GenUiElement>,
+  catalog: GenUiCatalog,
+  runtime: GenUiRuntimeContext,
+  visiting: Set<string>,
+  depth: number,
+): ReactNode {
+  if (depth > MAX_RENDER_DEPTH || visiting.has(elementId)) return null
+  const el = elements[elementId]
+  if (!el) return null
+
+  const nextVisiting = new Set(visiting)
+  nextVisiting.add(elementId)
+
+  const childIds = Array.isArray(el.children) ? el.children : []
+  const childNodes: ReactNode[] = childIds.map((cid) =>
+    renderGenUiElement(cid, elements, catalog, runtime, nextVisiting, depth + 1),
+  )
+
+  const Comp = catalog[el.type]
+  if (!Comp) {
+    return (
+      <UnknownGenUiElement key={elementId} type={el.type}>
+        {childNodes.length > 0 ? childNodes : undefined}
+      </UnknownGenUiElement>
+    )
+  }
+
+  return (
+    <Comp
+      key={elementId}
+      id={elementId}
+      props={el.props ?? {}}
+      childNodes={childNodes}
+      runtime={runtime}
+    >
+      {childNodes.length > 0 ? childNodes : undefined}
+    </Comp>
+  )
+}
+
+/**
+ * 声明式扁平树 Generative UI 卡片（Track A）：
+ * 零 eval、跨模型友好、支持 19 个内置组件 + 零依赖 SVG 图表 + 宿主 `catalog` 扩展槽。
+ */
+export function GenUiCard({
+  result,
+  threadId = '',
+  prompting,
+  catalog,
+  onSubmit,
+  onAction,
+  onOpenInPane,
+  className,
+}: GenUiCardProps) {
+  const [state, setState] = useState<GenUiState>(() => collectInitialGenUiState(result.spec))
+  const fieldLabels = useMemo(() => collectFieldLabels(result.spec), [result.spec])
+  const submittingRef = useRef(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [submitError, setSubmitError] = useState<string | null>(null)
+
+  const mergedCatalog = useMemo<GenUiCatalog>(
+    () => (catalog ? { ...DEFAULT_GEN_UI_CATALOG, ...catalog } : DEFAULT_GEN_UI_CATALOG),
+    [catalog],
+  )
+
+  const setField = useCallback((id: string, value: unknown) => {
+    setState((prev) => ({ ...prev, [id]: value }))
+  }, [])
+
+  const submit = useCallback(
+    (extraPayload?: Record<string, unknown>, buttonLabel?: string) => {
+      if (prompting || submittingRef.current || !onSubmit) return
+      const payload = buildGenUiSubmitPayload(result, threadId, state, fieldLabels, extraPayload, buttonLabel)
+      if (new TextEncoder().encode(JSON.stringify(payload.selections)).length > COMPONENT_UI_MAX_SUBMIT_BYTES) {
+        setSubmitError('提交数据超过 8KiB，请精简选项后重试')
+        return
+      }
+      setSubmitError(null)
+      submittingRef.current = true
+      setSubmitting(true)
+      void Promise.resolve(onSubmit(payload))
+        .catch(() => {
+          setSubmitError('提交失败，请重试')
+        })
+        .finally(() => {
+          submittingRef.current = false
+          setSubmitting(false)
+        })
+    },
+    [fieldLabels, onSubmit, prompting, result, state, threadId],
+  )
+
+  const runtime = useMemo<GenUiRuntimeContext>(
+    () => ({
+      result,
+      state,
+      disabled: Boolean(prompting) || submitting || !onSubmit,
+      setField,
+      submit,
+      triggerAction: onAction,
+    }),
+    [onAction, onSubmit, prompting, result, setField, state, submit, submitting],
+  )
+
+  const elementCount = Object.keys(result.spec.elements).length
+
+  return (
+    <div
+      className={cn('@container', resultCardClassName(className))}
+      data-testid="gen-ui-card"
+      data-present-id={result.id}
+    >
+      <div className={RESULT_CARD_HEADER}>
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <div className={RESULT_CARD_ICON}>
+              <LayoutGrid className="size-3.5" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <h4 className="truncate text-xs font-semibold tracking-tight text-foreground">{result.title}</h4>
+              <p className={RESULT_CARD_SUMMARY}>
+                {result.summary ? result.summary : `交互视图 · ${elementCount} 个组件`}
+              </p>
+            </div>
+          </div>
+          {onOpenInPane ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-6 shrink-0 gap-1 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+              onClick={() => onOpenInPane(result)}
+              title="在独立面板打开"
+            >
+              <PanelRightOpen className="size-3" />
+              <span>展开面板</span>
+            </Button>
+          ) : null}
+        </div>
+      </div>
+      <div className="min-w-0 space-y-2 p-3">
+        <ArtifactZoomSurface title={result.title}>
+          {submitError ? (
+            <p role="alert" className="mb-2 text-xs text-destructive">
+              {submitError}
+            </p>
+          ) : null}
+          <GenUiErrorBoundary>
+            <div className="min-w-0">
+              {renderGenUiElement(
+                result.spec.root,
+                result.spec.elements,
+                mergedCatalog,
+                runtime,
+                new Set<string>(),
+                0,
+              )}
+            </div>
+          </GenUiErrorBoundary>
+        </ArtifactZoomSurface>
+      </div>
+    </div>
+  )
+}

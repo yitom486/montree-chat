@@ -118,10 +118,10 @@ function parsePresentPayload(
   title?: string,
   enriched?: MontreePresentResult,
 ): MontreePresentResult | null {
-  if (enriched && (enriched.kind === 'chapter-comparison' || enriched.kind === 'html-artifact' || enriched.kind === 'component-ui' || enriched.kind === 'react-artifact')) {
+  if (enriched && (enriched.kind === 'chapter-comparison' || enriched.kind === 'html-artifact' || enriched.kind === 'component-ui' || enriched.kind === 'react-artifact' || enriched.kind === 'gen-ui' || enriched.kind === 'mcp-app')) {
     return enriched
   }
-  if (!detail || (!detail.includes('chapter-comparison') && !detail.includes('html-artifact') && !detail.includes('component-ui') && !detail.includes('react-artifact') && !title?.includes('montree_present'))) {
+  if (!detail || (!detail.includes('chapter-comparison') && !detail.includes('html-artifact') && !detail.includes('component-ui') && !detail.includes('react-artifact') && !detail.includes('gen-ui') && !detail.includes('mcp-app') && !isPresentToolTitle(title))) {
     return null
   }
   try {

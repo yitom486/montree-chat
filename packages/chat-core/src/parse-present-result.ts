@@ -3,7 +3,7 @@ import type { ChatMessage } from './chat-message.js'
 
 /** 工具标识可带 MCP 命名空间；文件路径与 schema 文件不是工具调用。 */
 export function isPresentToolTitle(title?: string): boolean {
-  return /(?:^|[.:]|__)montree_present$/i.test(title?.trim() ?? '')
+  return /(?:^|[.:]|__)(?:montree_present|montree_render_ui|render_ui)$/i.test(title?.trim() ?? '')
 }
 
 export function presentRecoveryToolCallIds(messages: ChatMessage[]): string[] {
@@ -37,7 +37,7 @@ export function enrichToolMessageWithPresentResult(
     if (message.turnEnded !== true) return message
   }
   const text = message.toolContentText || message.text
-  if (!text || (!text.includes('chapter-comparison') && !text.includes('html-artifact') && !text.includes('component-ui') && !text.includes('react-artifact'))) {
+  if (!text || (!text.includes('chapter-comparison') && !text.includes('html-artifact') && !text.includes('component-ui') && !text.includes('react-artifact') && !text.includes('gen-ui') && !text.includes('mcp-app'))) {
     return message
   }
   let parsed: MontreePresentResult | null = null

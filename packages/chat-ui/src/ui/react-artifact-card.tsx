@@ -11,7 +11,7 @@ import { ArtifactZoomSurface } from './artifact-zoom-surface.js'
 import { BeuiAgentProgress } from './BeuiAgentProgress.js'
 import { Code2, Download, RotateCcw } from 'lucide-react'
 import { Button } from './button.js'
-import { ArtifactFrame, newArtifactMountId } from './artifact-frame.js'
+import { ArtifactFrame, newArtifactMountId, type ThemeTransitionTarget } from './artifact-frame.js'
 import {
   RESULT_CARD_HEADER,
   RESULT_CARD_ICON,
@@ -59,6 +59,8 @@ interface ReactArtifactCardProps {
    * 包内只调回调，不碰 IPC/文件）。
    */
   onExport?: (html: string, title: string) => void
+  /** 可选主题同步（透传给 ArtifactFrame，支持 light/dark/sepia 实时切换） */
+  colorScheme?: ThemeTransitionTarget
 }
 
 const STATUS_COPY: Record<Extract<ReactBuildStatus, 'building' | 'compiling' | 'restoring' | 'loading'>, string> = {
@@ -73,7 +75,7 @@ const STATUS_COPY: Record<Extract<ReactBuildStatus, 'building' | 'compiling' | '
  * 不另发完成消息，不要求先打开弹窗。iframe 节点按 result.id + mountId 稳定，
  * 只有真实源码变化或用户重跑才重启；ready 仅代表 React 首次 commit。
  */
-export function ReactArtifactCard({ result, threadId, prompting, onSubmit, toolStreaming, toolStatus, onCompile, onExport }: ReactArtifactCardProps) {
+export function ReactArtifactCard({ result, threadId, prompting, onSubmit, toolStreaming, toolStatus, onCompile, onExport, colorScheme }: ReactArtifactCardProps) {
   const [compiledHtml, setCompiledHtml] = useState<string | null>(null)
   const [compileError, setCompileError] = useState<string | null>(null)
   const [frameError, setFrameError] = useState<string | null>(null)
@@ -265,6 +267,7 @@ export function ReactArtifactCard({ result, threadId, prompting, onSubmit, toolS
               html={displayHtml}
               mountId={mountId}
               allowRequests
+              colorScheme={colorScheme}
               initialHeight={REACT_INLINE_INITIAL_HEIGHT}
               maxHeight={REACT_INLINE_MAX_HEIGHT}
               frameTestId="react-inline-frame"

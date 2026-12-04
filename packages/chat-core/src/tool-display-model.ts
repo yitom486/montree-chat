@@ -27,6 +27,8 @@ export type ToolResultKind =
   | 'html-artifact'
   | 'component-ui'
   | 'react-artifact'
+  | 'gen-ui'
+  | 'mcp-app'
   | 'diff'
   | 'text'
   | 'none'
@@ -97,6 +99,7 @@ const TITLE_RULES: Array<{ test: RegExp; title: string }> = [
   { test: /montree_inspect_content/i, title: '内容审计' },
   { test: /montree_suggest_chapters/i, title: '章节建议' },
   { test: /montree_propose_mark|propose.?mark/i, title: '批注提议' },
+  { test: /(?:^|[.:]|__)(?:montree_render_ui|render_ui)$/i, title: '生成交互界面' },
   { test: /(?:^|[.:]|__)montree_present$/i, title: '展示呈现' },
   { test: /montree_read|mcp\.montree\.montree_read/i, title: '读取文档' },
   { test: /montree_get_selection/i, title: '读取选区' },
@@ -149,6 +152,7 @@ export function classifyToolResultKind(
   if (message.presentResult?.kind === 'html-artifact') return 'html-artifact'
   if (message.presentResult?.kind === 'component-ui') return 'component-ui'
   if (message.presentResult?.kind === 'react-artifact') return 'react-artifact'
+  if (message.presentResult?.kind === 'gen-ui') return 'gen-ui'
   // agy 会先读取 MCP schema 文件；它包含所有结果种类，但不是执行结果。
   if (/montree_present\.json\b/i.test(title)) return 'text'
   if (title.includes('montree_generate_diagram') || detail.includes('mermaidCode')) {
@@ -172,6 +176,8 @@ export function classifyToolResultKind(
   if (isPresentToolTitle(title) && detail.includes('component-ui')) {
     return 'component-ui'
   }
+  if (isPresentToolTitle(title) && detail.includes('gen-ui')) return 'gen-ui'
+  if (message.presentResult?.kind === 'mcp-app' || detail.includes('"mcp-app"')) return 'mcp-app'
   if ((message.toolDiffs ?? []).length > 0) return 'diff'
   if (isPresentToolTitle(title) && detail.includes('react-artifact')) return 'react-artifact'
   if (detail && detail !== title) return 'text'
@@ -187,7 +193,7 @@ export function isPromotedToolResultKind(kind: ToolResultKind): boolean {
     kind === 'chapter-suggestion' ||
     kind === 'chapter-comparison' ||
     kind === 'html-artifact' ||
-    kind === 'component-ui' || kind === 'react-artifact'
+    kind === 'component-ui' || kind === 'react-artifact' || kind === 'gen-ui' || kind === 'mcp-app'
   )
 }
 

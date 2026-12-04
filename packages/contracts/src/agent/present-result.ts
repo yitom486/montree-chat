@@ -34,8 +34,19 @@ import {
   validateComponentUiSpec,
   type ComponentUiSpec,
 } from './component-ui.js'
+import {
+  normalizeGenUiSpec,
+  type GenUiSpec,
+} from './gen-ui.js'
+import {
+  isValidMcpAppUri,
+  MCP_APP_MAX_HTML_BYTES,
+  sanitizeMcpAppCsp,
+  type McpAppToolResultPayload,
+  type PresentMcpApp,
+} from './mcp-app.js'
 
-export type PresentResultKind = 'chapter-comparison' | 'html-artifact' | 'component-ui' | 'react-artifact'
+export type PresentResultKind = 'chapter-comparison' | 'html-artifact' | 'component-ui' | 'react-artifact' | 'gen-ui' | 'mcp-app'
 
 export interface PresentResultBase {
   schemaVersion: typeof PRESENT_SCHEMA_VERSION
@@ -107,7 +118,19 @@ export interface PresentReactArtifact extends PresentResultBase {
   css?: string
 }
 
-export type MontreePresentResult = PresentChapterComparison | PresentHtmlArtifact | PresentComponentUi | PresentReactArtifact
+export interface PresentGenUi extends PresentResultBase {
+  kind: 'gen-ui'
+  spec: GenUiSpec
+  submitLabel?: string
+}
+
+export type MontreePresentResult =
+  | PresentChapterComparison
+  | PresentHtmlArtifact
+  | PresentComponentUi
+  | PresentReactArtifact
+  | PresentGenUi
+  | PresentMcpApp
 
 /** FNV-1a 32bit（两端同实现；稳定 ID 基础） */
 export function presentResultHash(canonical: string): string {
@@ -281,7 +304,85 @@ export function parsePresentResult(value: unknown): MontreePresentResult | null 
     }
   }
 
+  if (input.kind === 'gen-ui') {
+    const normalized = normalizeGenUiSpec(input.spec)
+    if (!normalized.ok) return null
+    const submitLabel = asOptionalText(input.submitLabel, PRESENT_MAX_TITLE_CHARS)
+    return {
+      ...base,
+      kind: 'gen-ui',
+      spec: normalized.value,
+      ...(submitLabel !== undefined ? { submitLabel } : {}),
+    }
+  }
+
+  if (input.kind === 'mcp-app') {
+    if (!isValidMcpAppUri(input.resourceUri)) return null
+    let html: string | undefined
+    if (input.html !== undefined) {
+      if (typeof input.html !== 'string' || !input.html.trim()) return null
+      if (presentUtf8Bytes(input.html) > MCP_APP_MAX_HTML_BYTES) return null
+      html = input.html
+    }
+    const toolName = asOptionalText(input.toolName, 120)
+    const toolInput =
+      isRecord(input.toolInput) && !Array.isArray(input.toolInput)
+        ? (input.toolInput as Record<string, unknown>)
+        : undefined
+    const toolResult =
+      isRecord(input.toolResult) && !Array.isArray(input.toolResult)
+        ? (input.toolResult as McpAppToolResultPayload)
+        : undefined
+    const csp = sanitizeMcpAppCsp(input.csp)
+    return {
+      ...base,
+      kind: 'mcp-app',
+      resourceUri: input.resourceUri,
+      ...(html !== undefined ? { html } : {}),
+      ...(toolName !== undefined ? { toolName } : {}),
+      ...(toolInput !== undefined ? { toolInput } : {}),
+      ...(toolResult !== undefined ? { toolResult } : {}),
+      ...(csp !== undefined ? { csp } : {}),
+    }
+  }
+
   return null
+}
+
+/**
+ * 直接从工具参数构造标准 `PresentGenUi` 信封（零宿主快照往返，适用于任意 MCP 服务端）。
+ */
+export function buildGenUiPresentResult(
+  args: Record<string, unknown>,
+): { ok: true; value: PresentGenUi } | { ok: false; error: string } {
+  const title = asTrimmedString(args.title, PRESENT_MAX_TITLE_CHARS)
+  if (!title) return { ok: false, error: 'title 不能为空且不超过 200 字' }
+  const summary = asOptionalText(args.summary, PRESENT_MAX_TEXT_CHARS)
+  const submitLabel = asOptionalText(args.submitLabel, PRESENT_MAX_TITLE_CHARS)
+  const specSource = isRecord(args.spec)
+    ? args.spec
+    : { root: args.root, elements: args.elements, state: args.state }
+  const normalized = normalizeGenUiSpec(specSource)
+  if (!normalized.ok) return normalized
+
+  const canonical = JSON.stringify({
+    title,
+    summary: summary ?? null,
+    spec: normalized.value,
+    submitLabel: submitLabel ?? null,
+  })
+  const result: PresentGenUi = {
+    schemaVersion: PRESENT_SCHEMA_VERSION,
+    kind: 'gen-ui',
+    id: presentResultId('gen-ui', canonical),
+    title,
+    ...(summary !== undefined ? { summary } : {}),
+    spec: normalized.value,
+    ...(submitLabel !== undefined ? { submitLabel } : {}),
+  }
+  const sizeErr = presentResultSizeError(result)
+  if (sizeErr) return { ok: false, error: sizeErr }
+  return { ok: true, value: result }
 }
 
 function tryParseJson(text: string): unknown {

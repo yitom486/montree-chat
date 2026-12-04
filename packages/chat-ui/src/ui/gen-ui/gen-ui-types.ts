@@ -1,0 +1,72 @@
+import type { ComponentType, ReactNode } from 'react'
+import type { GenUiSpec, PresentGenUi } from '@yitom/contracts'
+import type { GenerativeSubmitPayload } from '../component-ui-card.js'
+
+export type GenUiState = Record<string, unknown>
+
+export interface GenUiRuntimeContext {
+  result: PresentGenUi
+  state: GenUiState
+  disabled: boolean
+  setField: (id: string, value: unknown) => void
+  submit: (payload?: Record<string, unknown>, buttonLabel?: string) => void
+  triggerAction?: (action: string, payload?: Record<string, unknown>) => void
+}
+
+export interface GenUiComponentProps {
+  id: string
+  props: Record<string, unknown>
+  children?: ReactNode
+  /** 仅容器组件（如 Tabs）按子元素数组索引渲染时使用 */
+  childNodes?: ReactNode[]
+  runtime: GenUiRuntimeContext
+}
+
+export type GenUiCatalog = Record<string, ComponentType<GenUiComponentProps>>
+
+export interface GenUiCardProps {
+  result: PresentGenUi
+  threadId?: string
+  prompting?: boolean
+  /** 宿主扩展组件目录（同名时覆盖默认组件，新增即扩展领域能力） */
+  catalog?: GenUiCatalog
+  onSubmit?: (payload: GenerativeSubmitPayload) => void | Promise<void>
+  /** 自定义动作回调（非 submit/copy 的 Button.action） */
+  onAction?: (action: string, payload?: Record<string, unknown>) => void
+  /** 可选：宿主「在副屏/独立工作区打开」回调 */
+  onOpenInPane?: (result: PresentGenUi) => void
+  className?: string
+}
+
+export function collectInitialGenUiState(spec: GenUiSpec): GenUiState {
+  const next: GenUiState = { ...(spec.state ?? {}) }
+  for (const el of Object.values(spec.elements)) {
+    const p = el.props ?? {}
+    const id = typeof p.id === 'string' && p.id.trim() ? p.id.trim() : ''
+    if (!id || id in next) continue
+    if (el.type === 'Select') {
+      const multi = p.multi === true
+      if (multi) {
+        next[id] = Array.isArray(p.defaultValue) ? p.defaultValue.map(String) : []
+      } else {
+        next[id] = typeof p.defaultValue === 'string' ? p.defaultValue : ''
+      }
+    } else if (el.type === 'Slider') {
+      const min = typeof p.min === 'number' && Number.isFinite(p.min) ? p.min : 0
+      const def = typeof p.defaultValue === 'number' && Number.isFinite(p.defaultValue) ? p.defaultValue : min
+      next[id] = def
+    } else if (el.type === 'Input') {
+      next[id] = typeof p.defaultValue === 'string' ? p.defaultValue : ''
+    } else if (el.type === 'Checklist' && Array.isArray(p.items)) {
+      const checked: string[] = []
+      for (const item of p.items) {
+        if (item && typeof item === 'object' && (item as Record<string, unknown>).checked === true) {
+          const itemId = String((item as Record<string, unknown>).id ?? (item as Record<string, unknown>).label ?? '')
+          if (itemId) checked.push(itemId)
+        }
+      }
+      next[id] = checked
+    }
+  }
+  return next
+}
