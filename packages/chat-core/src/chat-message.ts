@@ -1,6 +1,4 @@
 import type { AcpToolCallKind, AcpToolCallStatus } from '@yitom/contracts'
-import type { ChapterMarkPlanEntry } from '@yitom/annotations'
-import type { MarkProposalStatus, ProposedMark } from '@yitom/annotations'
 import type { AcpPlanEntry } from './plan.js'
 import type { AcpMessageAttachment } from './attachments.js'
 
@@ -46,26 +44,8 @@ export interface ChatMessage {
   turnEnded?: boolean
   /** plan 卡片 */
   planEntries?: AcpPlanEntry[]
-  /** montree_propose_* 工具结果（promote 前） */
-  markProposal?: ProposedMark
-  markProposalStatus?: MarkProposalStatus
-  /** promote 后挂在 Agent 回复下方的内嵌提议 */
-  markProposals?: Array<{
-    proposal: ProposedMark
-    status: MarkProposalStatus
-    toolCallId?: string
-  }>
-  /** montree_suggest_chapters 章级建议（promote 前在 tool，promote 后在 agent） */
-  chapterMarkPlan?: ChapterMarkPlanEntry[]
-  /** montree_present 呈现结果（enrich 挂载，卡片分发） */
+  /** 呈现结果（enrich 挂载，卡片分发） */
   presentResult?: import('@yitom/contracts').MontreePresentResult
-  /** 交互经纬流转分步卡片（带对应章句穿透定位） */
-  steps?: Array<{
-    num: number
-    title: string
-    desc: string
-    anchorId?: string
-  }>
 }
 
 export function extractTextFromContent(content: unknown): string {

@@ -14,7 +14,6 @@ import {
   type AgentApprovalPending,
   type ChatMarkdownTheme,
   type GenerativeSubmitPayload,
-  type ResolveMarkProposal,
 } from '@yitom/chat-ui'
 import {
   groupChatTimeline,
@@ -91,11 +90,9 @@ function toolMessage(overrides: Partial<ChatMessage>): ChatMessage {
 function TimelineView({
   messages,
   onItems,
-  resolveMarkProposal,
 }: {
   messages: ChatMessage[]
   onItems: (items: ChatTimelineItem[]) => void
-  resolveMarkProposal: ResolveMarkProposal
 }) {
   const items = useChatTimeline(messages, { nowMs: NOW })
   onItems(items)
@@ -107,7 +104,6 @@ function TimelineView({
         ? createElement(ChatMessageBubble, {
             key: item.key,
             message: item.message,
-            resolveMarkProposal,
             pendingPermission: null,
           })
         : createElement(
@@ -138,7 +134,6 @@ describe('chat-render 集成（真实数据流）', () => {
       }),
       { id: 'a-tl-1', role: 'agent', text: '已查到两处实现细节。', createdAt: NOW + 30 },
     ]
-    const resolveMarkProposal = vi.fn()
     let captured: ChatTimelineItem[] = []
     const container = await mountAsync(
       createElement(TimelineView, {
@@ -146,7 +141,6 @@ describe('chat-render 集成（真实数据流）', () => {
         onItems: (items) => {
           captured = items
         },
-        resolveMarkProposal,
       }),
     )
 
@@ -174,7 +168,6 @@ describe('chat-render 集成（真实数据流）', () => {
       { timeout: 20000 },
     )
     await act(async () => {})
-    expect(resolveMarkProposal).not.toHaveBeenCalled()
   })
 
   it('富文本：代码围栏/表格渲染，流式经揭示最终落定全文', { timeout: 25000 }, async () => {
@@ -202,7 +195,6 @@ describe('chat-render 集成（真实数据流）', () => {
     const container = mount(
       createElement(ChatMessageBubble, {
         message,
-        resolveMarkProposal: vi.fn(),
         pendingPermission: null,
       }),
     )
@@ -263,7 +255,6 @@ describe('chat-render 集成（真实数据流）', () => {
       const container = mount(
         createElement(ChatMessageBubble, {
           message: c.message,
-          resolveMarkProposal: vi.fn(),
           pendingPermission: null,
         }),
       )
@@ -299,7 +290,6 @@ describe('chat-render 集成（真实数据流）', () => {
     const container = mount(
       createElement(ChatMessageBubble, {
         message,
-        resolveMarkProposal: vi.fn(),
         pendingPermission: pending,
         onPermissionRespond,
       }),
@@ -490,7 +480,6 @@ describe('chat-render 集成（真实数据流）', () => {
           text: '深色主题下的**加粗**正文。',
           createdAt: NOW,
         },
-        resolveMarkProposal: vi.fn(),
         pendingPermission: null,
         theme,
       }),

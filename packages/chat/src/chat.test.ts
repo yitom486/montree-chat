@@ -8,8 +8,6 @@ import {
   DEFAULT_ACP_RUNTIME_ID,
 } from './index.js'
 import * as contracts from './contracts.js'
-import * as readerCore from './reader-core.js'
-import * as annotations from './annotations.js'
 import * as chatCore from './chat-core.js'
 import * as chatUi from './chat-ui.js'
 import * as chatSession from './chat-session.js'
@@ -29,8 +27,6 @@ describe('@yitom/chat umbrella package', () => {
 
   it('exports submodules properly', () => {
     expect(contracts.CONTRACTS_SCAFFOLD).toBe('contracts')
-    expect(readerCore.READER_CORE_SCAFFOLD).toBe('reader-core:contracts')
-    expect(annotations.DEFAULT_TOMBSTONE_TTL_MS).toBeDefined()
     expect(chatCore.CHAT_CORE_SCAFFOLD).toBe('chat-core')
     expect(chatUi.CHAT_UI_SCAFFOLD).toBe('chat-ui')
     expect(chatSession.createChatSessionStore).toBeDefined()

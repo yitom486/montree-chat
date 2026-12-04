@@ -5,7 +5,7 @@
  * 富结果守卫 `hasBusinessResult` 改包内私有 `./business-result-guard`（宿主纯逻辑逐字复刻）。
  * M4 主题 prop 化：`theme?: ChatMarkdownTheme`（缺省 `light`），不再读宿主 store。
  */
-import { ArrowRight, Check, Copy, Layers, Pencil } from 'lucide-react'
+import { Check, Copy, Pencil } from 'lucide-react'
 import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AgentChatItem } from './AgentChatItem.js'
 import { BuiMessage } from './BuiMessage.js'
@@ -21,16 +21,10 @@ import type { AgentApprovalPending } from './agent-permission-card.js'
 import { hasBusinessResult } from './business-result-guard.js'
 import { splitInlinePresent, type InlinePresentSlot } from '@yitom/chat-core'
 import { isRichToolMessage } from '@yitom/chat-core'
-import {
-  ChapterMarkPlanCard,
-  type ChapterMarkPlanSelectPayload,
-} from './chapter-mark-plan-card.js'
-import { ProposeMarkBlockList, ProposeMarkChatBlock, type ResolveMarkProposal } from './propose-mark-chat-block.js'
 import { ChatMarkdownFallback, ChatMarkdownLazy } from './chat-markdown.lazy.js'
 import type { ChatMarkdownTheme } from './chat-markdown.js'
 import { cn } from './cn.js'
 import type { ChatMessage as AcpChatMessage } from '@yitom/chat-core'
-import type { ProposedMark } from '@yitom/annotations'
 import type { GenerativeSubmitPayload } from './component-ui-card.js'
 
 interface ChatMessageBubbleProps {
@@ -38,27 +32,10 @@ interface ChatMessageBubbleProps {
   inlinePresentSlots?: Map<number, InlinePresentSlot>
   suppressPresentResult?: boolean
   runStatus?: ReturnType<typeof currentRunStatus>
-  /** 批注提议落库（必填，无 store fallback，由宿主 `AgentMessageList` 自 store 传入） */
-  resolveMarkProposal: ResolveMarkProposal
-  /** 当前待审批（宿主 store 值直传；`null` 即无待审批） */
+  /** 当前待审批（`null` 即无待审批） */
   pendingPermission: AgentApprovalPending | null
-  /** 提议落定（adopted/dismissed）后清理草稿（宿主原 `dismissProposedMark` 函数直传） */
-  onDismissProposedMark?: () => void
-  /**
-   * 「采用并保存」写库（宿主 `adoptProposedMark`）。`note` 是用户在卡片里改过之后的文本；
-   * 成功后组件再落定 adopted，抛错则保持待确认并经 `onMarkProposalError` 回宿主。
-   * 缺省时只落定不写库（兼容旧宿主）。
-   */
-  onAdoptMarkProposal?: (proposal: ProposedMark, note: string) => void | Promise<void>
-  /** 采用失败回宿主（宿主弹失败 toast；缺省静默） */
-  onMarkProposalError?: (cause: unknown, context: { flatIndex?: number }) => void
-  /**
-   * 审批响应（宿主 `respondPermissionRequest` 直传；批注提议分支的审批槽经此发送。
-   * 并行审批批把槽改为必填 `pending + onRespond`，此处跟随透传——原任务三 prop 之外的第 4 个，
-   * 纯透传无渲染逻辑改动）。
-   */
+  /** 审批响应 */
   onPermissionRespond?: (optionId: string | null) => void
-  onChapterPlanSelect?: (payload: ChapterMarkPlanSelectPayload) => void
   threadId?: string
   prompting?: boolean
   onGenerativeSubmit?: (payload: GenerativeSubmitPayload) => void
@@ -67,21 +44,20 @@ interface ChatMessageBubbleProps {
    * 无分支重写语义；缺省时不渲染编辑按钮。
    */
   onEditMessage?: (text: string) => void
-  /**
-   * M3c 新增（stays 槽，M4 由宿主传入原组件；缺省不渲染，现有单测不覆盖这些分支）：
-   * - `renderBusinessResult`：宿主 `ToolBusinessResult`（`message + threadId/prompting/onGenerativeSubmit/compactResults`，入口分支 compact 为 true 还原旧 `AgentResultEntry` 语义）。
-   * - `renderPlanCard`：宿主 `AgentPlanCard`（`message`）。
-   */
+  /** 富业务结果槽（缺省不渲染） */
   renderBusinessResult?: (
     message: AcpChatMessage,
     opts: { threadId?: string; prompting?: boolean; onGenerativeSubmit?: (payload: GenerativeSubmitPayload) => void; compactResults?: boolean },
   ) => ReactNode
+  /** 计划卡槽（缺省不渲染） */
   renderPlanCard?: (message: AcpChatMessage) => ReactNode
-  /** 工具卡失败恢复（宿主 `openChapterForMarkRecovery/promptSelectTextForMarkRecovery/nav.flatIndex` 直传；缺省静默） */
-  onRecoverChapter?: (flatIndex?: number) => void
-  onPromptSelectText?: () => void
-  navFlatIndex?: number
-  /** 聊天 Markdown 主题（宿主 `useEditorUiStore` 的 `theme` 直接透传；缺省 `light`） */
+  /** 宿主可选：替换特定 tool 消息的整张卡片渲染（返回非 null 时生效，如自定义提议卡） */
+  renderToolOverride?: (message: AcpChatMessage, ctx: { approvalSlot: ReactNode }) => ReactNode | null
+  /** 宿主可选：工具失败时的自定义恢复/引导操作（渲染在折叠容器外） */
+  renderToolFailureGuide?: (message: AcpChatMessage) => ReactNode
+  /** 宿主可选：在助手/用户消息气泡尾部追加业务块（如领域提议列表、分步卡片） */
+  renderMessageExtras?: (message: AcpChatMessage) => ReactNode
+  /** 聊天 Markdown 主题（缺省 `light`） */
   theme?: ChatMarkdownTheme
 }
 
@@ -90,22 +66,17 @@ export function ChatMessageBubble({
   inlinePresentSlots,
   suppressPresentResult,
   runStatus,
-  resolveMarkProposal,
   pendingPermission,
-  onDismissProposedMark,
-  onAdoptMarkProposal,
-  onMarkProposalError,
   onPermissionRespond,
-  onChapterPlanSelect,
   threadId,
   prompting,
   onGenerativeSubmit,
   onEditMessage,
   renderBusinessResult,
   renderPlanCard,
-  onRecoverChapter,
-  onPromptSelectText,
-  navFlatIndex,
+  renderToolOverride,
+  renderToolFailureGuide,
+  renderMessageExtras,
   theme = 'light',
 }: ChatMessageBubbleProps) {
   const [copied, setCopied] = useState(false)
@@ -129,10 +100,6 @@ export function ChatMessageBubble({
     }
   }
 
-  const handleResolved: ResolveMarkProposal = (proposalId, status) => {
-    resolveMarkProposal(proposalId, status)
-    if (status === 'adopted' || status === 'dismissed') onDismissProposedMark?.()
-  }
   const active = Boolean(message.streaming)
   // 原文直接交给 Streamdown：分块与字符显现使用同一套原生调度。
   const renderText = message.text
@@ -162,30 +129,20 @@ export function ChatMessageBubble({
           suppressBusinessResult
           pending={pendingPermission}
           onRespond={(optionId) => onPermissionRespond?.(optionId)}
-          onRecoverChapter={onRecoverChapter}
-          onPromptSelectText={onPromptSelectText}
-          navFlatIndex={navFlatIndex}
+          renderFailureGuide={renderToolFailureGuide}
         />
       )
     }
-    if (message.markProposal && message.markProposalStatus !== 'dismissed') {
-      // 批注提议分支同样外挂审批槽：命中 pending 的工具不能因为不走工具卡就丢审批
-      return (
-        <>
-          <ProposeMarkChatBlock
-            proposal={message.markProposal}
-            status={message.markProposalStatus ?? 'pending'}
-            onResolved={(status) => handleResolved(message.markProposal!.id, status)}
-            onAdopt={onAdoptMarkProposal ? (note) => onAdoptMarkProposal(message.markProposal!, note) : undefined}
-            onError={onMarkProposalError}
-          />
-          <ToolApprovalSlot
-            message={message}
-            pending={pendingPermission}
-            onRespond={(optionId) => onPermissionRespond?.(optionId)}
-          />
-        </>
+    if (renderToolOverride) {
+      const approvalSlot = (
+        <ToolApprovalSlot
+          message={message}
+          pending={pendingPermission}
+          onRespond={(optionId) => onPermissionRespond?.(optionId)}
+        />
       )
+      const override = renderToolOverride(message, { approvalSlot })
+      if (override != null) return <>{override}</>
     }
     // 富业务结果走独立入口：紧凑过程行 + 独立业务卡，单次调用只渲染一处。
     // 审批优先：待审批仍走工具卡（审批槽在折叠外），不进结果入口。
@@ -204,9 +161,7 @@ export function ChatMessageBubble({
           onGenerativeSubmit={onGenerativeSubmit}
           pending={pendingPermission}
           onRespond={(optionId) => onPermissionRespond?.(optionId)}
-          onRecoverChapter={onRecoverChapter}
-          onPromptSelectText={onPromptSelectText}
-          navFlatIndex={navFlatIndex}
+          renderToolFailureGuide={renderToolFailureGuide}
           businessResultSlot={renderBusinessResult?.(message, { threadId, prompting, onGenerativeSubmit, compactResults: true })}
         />
       )
@@ -216,9 +171,7 @@ export function ChatMessageBubble({
         message={message}
         pending={pendingPermission}
         onRespond={(optionId) => onPermissionRespond?.(optionId)}
-        onRecoverChapter={onRecoverChapter}
-        onPromptSelectText={onPromptSelectText}
-        navFlatIndex={navFlatIndex}
+        renderFailureGuide={renderToolFailureGuide}
         businessResultSlot={renderBusinessResult?.(message, {})}
       />
     )
@@ -368,82 +321,7 @@ export function ChatMessageBubble({
         </BeuiStreamingResponse>
         </BuiMessage>
       )}
-      {(message.steps?.length ?? 0) > 0 ? (
-        <div className="mt-3 space-y-2 pt-2 border-t border-border/40 font-serif">
-          <div className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1.5">
-            <Layers className="size-3.5 text-primary" />
-            <span>交互经纬流转</span>
-          </div>
-          <div className="space-y-1.5">
-            {message.steps!.map((step) => (
-              <div
-                key={step.num}
-                className="p-2.5 rounded-xl bg-muted/30 border border-border/50 hover:border-border transition-all flex items-start justify-between gap-2"
-              >
-                <div className="space-y-0.5 min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="size-4 rounded-full bg-primary/10 text-primary font-serif text-[10px] font-bold flex items-center justify-center shrink-0">
-                      {step.num}
-                    </span>
-                    <span className="font-medium text-foreground text-xs truncate">
-                      {step.title}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-muted-foreground pl-5 leading-normal">
-                    {step.desc}
-                  </p>
-                </div>
-
-                {step.anchorId && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      try {
-                        const escaped = CSS.escape(step.anchorId!)
-                        const el = document.querySelector(`[data-anchor="${escaped}"]`)
-                        if (el) {
-                          el.scrollIntoView({ behavior: 'smooth', block: 'center' })
-                          el.classList.add('animate-anchor-glow')
-                          setTimeout(() => el.classList.remove('animate-anchor-glow'), 2500)
-                        }
-                      } catch {
-                        // ignore selector escape error
-                      }
-                    }}
-                    className="shrink-0 px-2 py-1 rounded-md text-[10px] text-primary bg-primary/10 hover:bg-primary hover:text-primary-foreground transition-all flex items-center gap-1 cursor-pointer border border-primary/20"
-                    title="在正文中对照此段章句"
-                  >
-                    <span>对应章句</span>
-                    <ArrowRight className="size-2.5" />
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      ) : null}
-      {(message.markProposals?.length ?? 0) > 0 ? (
-        <ProposeMarkBlockList
-          embedded
-          proposals={message.markProposals!.map((row) => ({
-            proposal: row.proposal,
-            status: row.status,
-          }))}
-          onResolved={handleResolved}
-          onAdopt={onAdoptMarkProposal ? (proposalId, note) => {
-            const row = message.markProposals!.find((item) => item.proposal.id === proposalId)
-            return row ? onAdoptMarkProposal(row.proposal, note) : undefined
-          } : undefined}
-          onError={onMarkProposalError}
-        />
-      ) : null}
-      {(message.chapterMarkPlan?.length ?? 0) > 0 ? (
-        <ChapterMarkPlanCard
-          embedded
-          entries={message.chapterMarkPlan!}
-          onSelectChapter={onChapterPlanSelect}
-        />
-      ) : null}
+      {renderMessageExtras?.(message)}
     </AgentChatItem>
   )
 }

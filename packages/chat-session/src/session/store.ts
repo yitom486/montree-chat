@@ -1,16 +1,13 @@
 import {
   applyChatEvent,
-  attachPendingMarkProposals,
-  finalizeFeedMessages,
-  resolveMarkProposalOnMessages,
-  selectChapterMarkPlanOnMessages,
   type AcpMessageAttachment,
   type AcpPlanEntry,
+  type ChatFeedCtx,
   type ChatFeedEvent,
   type ChatFeedState,
   type ChatFeedToolCall,
+  type ChatMessage,
 } from '@yitom/chat-core'
-import type { MarkProposalStatus } from '@yitom/annotations'
 import { DEFAULT_ACP_RUNTIME_ID } from '@yitom/contracts'
 import type {
   ChatConnectionStatus,
@@ -35,6 +32,10 @@ export interface CreateChatSessionStoreOptions {
   storage?: ChatStoragePort
   transport?: ChatTransportPort
   initialRuntimeId?: string
+  /** 宿主可选工具消息扩展 enrich（透传给 ChatFeedCtx） */
+  enrichToolMessage?: ChatFeedCtx['enrichToolMessage']
+  /** 宿主可选回合收尾扩展（透传给 ChatFeedCtx） */
+  finalizeMessages?: ChatFeedCtx['finalizeMessages']
 }
 
 /** 与宿主 `MAX_THREADS`（`stores/acp/acp-types.ts:18`）同值 */
@@ -107,23 +108,10 @@ export interface ChatSessionStore {
    */
   rollbackFailedTurn(keepIds: string[], threadId?: string): void
   /**
-   * 提议决议（P4b 新增，对齐宿主 `resolveMarkProposal`）：
-   * 经 core `resolveMarkProposalOnMessages` 纯 map 三处同刷 status。
+   * 宿主业务消息变换通用入口：在目标线程 feed.messages 上执行纯变换并落盘通知，
+   * 供宿主挂载/更新领域扩展状态（如批注提议、章级计划等），无需污染通用会话接口。
    */
-  resolveProposal(proposalId: string, status: Exclude<MarkProposalStatus, 'pending'>, threadId?: string): void
-  /**
-   * 章计划选定（P4b 新增，对齐宿主 `selectChapterMarkPlan`）：
-   * 经 core `selectChapterMarkPlanOnMessages` 纯 map（选中 selected，其余 pending dismiss）。
-   */
-  selectChapterPlan(entryId: string, threadId?: string): void
-  /**
-   * 快照旁路挂载（P4b 新增，对齐宿主 `attachMarkProposalsFromSnapshot` 的 feed+队列部分）：
-   * 包内迷你队列（内存态，不持久化——persist 只存 threads/activeThreadId/modelConfig）；
-   * 语义照抄宿主：incoming 先入队再匹配，未命中保留最后 3 条；
-   * 命中后无 streaming agent 即 finalize 收尾（fallback 恒 null：包内无 annotation store
-   * 依赖；宿主有 fallback 时以宿主为准，等价比对须保持 fallback 为空）。
-   */
-  attachSnapshot(content: string, threadId?: string): void
+  transformThreadMessages(updater: (messages: ChatMessage[]) => ChatMessage[], threadId?: string): void
   /**
    * 删除线程（P4b 新增，对齐宿主 `deleteThread` 的线程表部分）：
    * 宿主侧滚动记忆/ prompting 清理留宿主；未知 threadId no-op；
@@ -191,6 +179,12 @@ export function createChatSessionStore(opts: CreateChatSessionStoreOptions = {})
   const storage = opts.storage
   const transport = opts.transport
   const initialRuntimeId = opts.initialRuntimeId ?? DEFAULT_ACP_RUNTIME_ID
+  const feedCtx: ChatFeedCtx = {
+    createId,
+    now,
+    ...(opts.enrichToolMessage ? { enrichToolMessage: opts.enrichToolMessage } : {}),
+    ...(opts.finalizeMessages ? { finalizeMessages: opts.finalizeMessages } : {}),
+  }
 
   let listeners = new Set<() => void>()
 
@@ -257,7 +251,7 @@ export function createChatSessionStore(opts: CreateChatSessionStoreOptions = {})
   function applyToThread(threadId: string | undefined, event: ChatFeedEvent): void {
     const target = resolveThread(threadId)
     if (!target) return
-    const feed = applyChatEvent(target.feed, event, { createId, now })
+    const feed = applyChatEvent(target.feed, event, feedCtx)
     if (feed === target.feed) return
     state = {
       ...state,
@@ -267,14 +261,8 @@ export function createChatSessionStore(opts: CreateChatSessionStoreOptions = {})
   }
 
   function freezeFeed(feed: ChatFeedState): ChatFeedState {
-    return applyChatEvent(feed, { type: 'freeze-light' }, { createId, now })
+    return applyChatEvent(feed, { type: 'freeze-light' }, feedCtx)
   }
-
-  /**
-   * 快照旁路迷你队列（内存态，不持久化：persist 落盘快照无此字段，见上接口注）。
-   * 宿主同名队列在 zustand state 内（同样不持久化，见 acp-types 注释）。
-   */
-  let pendingSnapshotContents: string[] = []
 
   function patchThreadFeed(threadId: string | undefined, messages: ChatFeedState['messages']): void {
     const target = resolveThread(threadId)
@@ -365,7 +353,6 @@ export function createChatSessionStore(opts: CreateChatSessionStoreOptions = {})
         modelConfig: { ...state.modelConfig, runtimeId: active.runtimeId },
         pendingPermission: null,
       }
-      pendingSnapshotContents = []
       emit()
     },
 
@@ -469,7 +456,7 @@ export function createChatSessionStore(opts: CreateChatSessionStoreOptions = {})
     rollbackFailedTurn(keepIds: string[], threadId?: string): void {
       const target = resolveThread(threadId)
       if (!target) return
-      const feed = applyChatEvent(target.feed, { type: 'rollback-turn', keepIds }, { createId, now })
+      const feed = applyChatEvent(target.feed, { type: 'rollback-turn', keepIds }, feedCtx)
       if (feed.messages.length === target.feed.messages.length) return
       state = {
         ...state,
@@ -478,41 +465,12 @@ export function createChatSessionStore(opts: CreateChatSessionStoreOptions = {})
       emit()
     },
 
-    resolveProposal(proposalId: string, status, threadId?: string): void {
+    transformThreadMessages(updater, threadId?: string): void {
       const target = resolveThread(threadId)
       if (!target) return
-      patchThreadFeed(
-        target.id,
-        resolveMarkProposalOnMessages(target.feed.messages, proposalId, status),
-      )
-    },
-
-    selectChapterPlan(entryId: string, threadId?: string): void {
-      const target = resolveThread(threadId)
-      if (!target) return
-      patchThreadFeed(
-        target.id,
-        selectChapterMarkPlanOnMessages(target.feed.messages, entryId),
-      )
-    },
-
-    attachSnapshot(content: string, threadId?: string): void {
-      let remaining = [...pendingSnapshotContents, content]
-      const target = resolveThread(threadId)
-      if (!target) {
-        pendingSnapshotContents = remaining.slice(-3)
-        return
-      }
-      const attached = attachPendingMarkProposals(target.feed.messages, remaining)
-      remaining = attached.remaining.slice(-3)
-      const hasStreamingAgent = attached.messages.some(
-        (message) => message.role === 'agent' && message.streaming,
-      )
-      const messages = hasStreamingAgent
-        ? attached.messages
-        : finalizeFeedMessages(attached.messages, null)
-      pendingSnapshotContents = remaining
-      patchThreadFeed(target.id, messages)
+      const next = updater(target.feed.messages)
+      if (next === target.feed.messages) return
+      patchThreadFeed(target.id, next)
     },
 
     deleteThread(threadId: string): void {
@@ -566,7 +524,7 @@ export function createChatSessionStore(opts: CreateChatSessionStoreOptions = {})
               ? (permission.toolCall.status as string)
               : 'pending',
         }
-        const feed = applyChatEvent(target.feed, { type: 'tool-call', call: toolCall }, { createId, now })
+        const feed = applyChatEvent(target.feed, { type: 'tool-call', call: toolCall }, feedCtx)
         state = {
           ...state,
           threads: state.threads.map((t) => (t.id === target.id ? { ...t, feed } : t)),

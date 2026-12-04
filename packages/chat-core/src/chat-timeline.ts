@@ -1,7 +1,5 @@
 import type { ChatMessage } from './chat-message.js'
 import { formatDuration, isToolActiveStatus } from './chat-message.js'
-import { isProposalPromotedToAgent } from './mark-promotion.js'
-import { isChapterPlanPromotedToAgent } from './chapter-mark-plans.js'
 import {
   classifyToolResultKind,
   isPromotedToolResultKind,
@@ -62,6 +60,8 @@ export interface GroupChatTimelineOptions {
   visibleIds?: Set<string> | null
   /** 回合 key 作用域（线程 id）：切线程不串状态；缺省 'default' */
   scopeKey?: string
+  /** 宿主可选：将某条工具/过程消息提升为主时间线单条展示（如业务提议卡） */
+  isPromotedMessage?: (msg: ChatMessage, allMessages: ChatMessage[]) => boolean
 }
 
 /** 富业务卡片提升判定（原 isRichToolMessage 语义，改走统一分类）。 */
@@ -111,6 +111,7 @@ function classifySingle(
   msg: ChatMessage,
   allMessages: ChatMessage[],
   pendingToolCallId: string | null,
+  isPromotedMessage?: (msg: ChatMessage, allMessages: ChatMessage[]) => boolean,
 ): boolean {
   if (!isActivityRole(msg)) return true
   if (
@@ -121,19 +122,7 @@ function classifySingle(
     return true
   }
   if (msg.role === 'tool' && msg.toolStatus === 'failed') return true
-  if (msg.role === 'tool' && msg.markProposal) {
-    return !isProposalPromotedToAgent(allMessages, msg.markProposal.id)
-  }
-  if (msg.role === 'tool' && msg.markProposals?.length) {
-    return !msg.markProposals.every((row) =>
-      isProposalPromotedToAgent(allMessages, row.proposal.id),
-    )
-  }
-  if (msg.role === 'tool' && msg.chapterMarkPlan?.length) {
-    return !msg.chapterMarkPlan.every((row) =>
-      isChapterPlanPromotedToAgent(allMessages, row.id),
-    )
-  }
+  if (isPromotedMessage?.(msg, allMessages)) return true
   if (isRichToolMessage(msg)) return true
   return false
 }
@@ -146,6 +135,7 @@ export function groupChatTimeline(
   const nowMs = opts?.nowMs ?? Date.now()
   const visibleIds = opts?.visibleIds ?? null
   const scopeKey = opts?.scopeKey ?? 'default'
+  const isPromotedMessage = opts?.isPromotedMessage
   const isVisible = (msg: ChatMessage): boolean =>
     visibleIds == null || visibleIds.has(msg.id)
 
@@ -154,7 +144,7 @@ export function groupChatTimeline(
   for (const turn of splitTurns(messages, scopeKey)) {
     // 整回合普通过程（窗口内外都计，保证计数诚实）
     const ordinaryAll = turn.all.filter(
-      (m) => isActivityRole(m) && !classifySingle(m, messages, pendingToolCallId),
+      (m) => isActivityRole(m) && !classifySingle(m, messages, pendingToolCallId, isPromotedMessage),
     )
     const ordinaryVisible = ordinaryAll.filter(isVisible)
     const toolCallCount = ordinaryAll.filter((m) => m.role === 'tool').length
@@ -247,7 +237,7 @@ export function groupChatTimeline(
         if (!workLogEmitted) emitWorkLog()
         continue
       }
-      if (isActivityRole(msg) && !classifySingle(msg, messages, pendingToolCallId)) {
+      if (isActivityRole(msg) && !classifySingle(msg, messages, pendingToolCallId, isPromotedMessage)) {
         continue
       }
       items.push({ kind: 'message', key: `msg:${msg.id}`, message: msg })

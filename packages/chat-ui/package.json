@@ -6,7 +6,6 @@
   "dependencies": {
     "@assistant-ui/react": "^0.15.27",
     "@base-ui-components/react": "^1.0.0-rc.0",
-    "@yitom/annotations": "^0.1.0",
     "@yitom/chat-core": "^0.1.0",
     "@yitom/contracts": "^0.1.0",
     "@streamdown/cjk": "^1.0.4",

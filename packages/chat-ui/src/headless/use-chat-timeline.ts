@@ -16,9 +16,9 @@ export function useChatTimeline(
   messages: ChatMessage[],
   opts: UseChatTimelineOptions = {},
 ): ChatTimelineItem[] {
-  const { pendingToolCallId, visibleIds, scopeKey, nowMs } = opts
+  const { pendingToolCallId, visibleIds, scopeKey, nowMs, isPromotedMessage } = opts
   return useMemo(
-    () => groupChatTimeline(messages, { pendingToolCallId, visibleIds, scopeKey, nowMs }),
-    [messages, pendingToolCallId, visibleIds, scopeKey, nowMs],
+    () => groupChatTimeline(messages, { pendingToolCallId, visibleIds, scopeKey, nowMs, isPromotedMessage }),
+    [messages, pendingToolCallId, visibleIds, scopeKey, nowMs, isPromotedMessage],
   )
 }

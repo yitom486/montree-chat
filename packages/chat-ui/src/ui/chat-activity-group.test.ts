@@ -35,7 +35,7 @@ describe('ChatActivityGroup 可移植工作记录交互', () => {
   })
 
   function render(group: ChatWorkLogItem, props: Partial<ChatActivityGroupProps> = {}) {
-    act(() => { root.render(h(ChatActivityGroup, { key: group.key, group, resolveMarkProposal: () => {}, pendingPermission: null, ...props })) })
+    act(() => { root.render(h(ChatActivityGroup, { key: group.key, group, pendingPermission: null, ...props })) })
   }
   function header(): HTMLButtonElement {
     return container.querySelector('[data-slot="agent-activity"] > button')!

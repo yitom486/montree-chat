@@ -6,7 +6,6 @@ import {
   useChatTimeline,
   type ChatMarkdownTheme,
   type GenerativeSubmitPayload,
-  type ResolveMarkProposal,
 } from '@yitom/chat-ui'
 import { timelineRendersInlineApproval, type ChatMessage } from '@yitom/chat-core'
 import type { ChatSessionStore } from '../session/store.js'
@@ -29,24 +28,7 @@ export interface ChatPanelProps {
   /** 根节点 className 透传（包内只给最小可用结构，不写应用主题）。 */
   className?: string
   /**
-   * 章级定位（宿主实现，如滚动到正文对应章句）：
-   * 经 `ChatMessageBubble.onChapterPlanSelect` 适配（取 `payload.entry.flatIndex`）。
-   */
-  onLocateChapter?: (flatIndex: number, excerpt?: string) => void
-  /**
-   * 文件打开（宿主实现）：声明在先保证宿主透传不断；
-   * 当前包内渲染件无文件点击位，暂不消费（富结果自定义槽由宿主自备）。
-   */
-  onOpenFile?: (path: string, line?: number) => void
-  /**
-   * 批注提议落库（必填语义的宿主侧实现）：`ChatMessageBubble.resolveMarkProposal`
-   * 无 store fallback；缺省为空函数——提议点“采用/忽略”只落本地态、不写库，
-   * 宿主必须传入真实写库实现（见包 README）。
-   */
-  onResolveMarkProposal?: ResolveMarkProposal
-  /**
-   * 富业务结果槽（G1）：宿主 `ToolBusinessResult`（`message + threadId/prompting/onGenerativeSubmit/compactResults`）。
-   * 签名与包内 `ChatMessageBubble.renderBusinessResult` 一致，直接透传；缺省不渲染。
+   * 富业务结果槽（G1）：宿主业务卡渲染。缺省不渲染。
    */
   renderBusinessResult?: (
     message: ChatMessage,
@@ -57,30 +39,29 @@ export interface ChatPanelProps {
       compactResults?: boolean
     },
   ) => ReactNode
-  /**
-   * 计划卡槽（G1）：宿主 `AgentPlanCard`（`message`）。
-   * 签名与包内 `ChatMessageBubble.renderPlanCard` 一致，直接透传；缺省不渲染。
-   */
+  /** 计划卡槽（G1）：缺省不渲染。 */
   renderPlanCard?: (message: ChatMessage) => ReactNode
+  /** 宿主可选：替换特定 tool 消息的整张卡片渲染 */
+  renderToolOverride?: (message: ChatMessage, ctx: { approvalSlot: ReactNode }) => ReactNode | null
+  /** 宿主可选：工具失败时的自定义恢复/引导操作 */
+  renderToolFailureGuide?: (message: ChatMessage) => ReactNode
+  /** 宿主可选：在助手/用户消息气泡尾部追加业务块 */
+  renderMessageExtras?: (message: ChatMessage) => ReactNode
+  /** 宿主可选：将某条工具/过程消息提升为主时间线单条展示 */
+  isPromotedMessage?: (msg: ChatMessage, allMessages: ChatMessage[]) => boolean
   /**
-   * 生成式提交（G2）：签名与包内 `ChatMessageBubble.onGenerativeSubmit` 一致，直接透传；
-   * 缺省不 disturbing（包内只给结果入口壳，完整 present 卡由宿主槽自备）。
+   * 生成式提交（G2）：缺省不干扰。
    */
   onGenerativeSubmit?: (payload: GenerativeSubmitPayload) => void
   /**
-   * 用户消息“编辑后继续”（G6）：签名与包内 `ChatMessageBubble.onEditMessage` 一致，直接透传；
-   * 缺省不渲染编辑按钮。
+   * 用户消息“编辑后继续”（G6）：缺省不渲染编辑按钮。
    */
   onEditMessage?: (text: string) => void
   /**
-   * 运行时切换后钩（P3 可选）：默认行为不变——仅 `selectRuntime` 写 `modelConfig.runtimeId`；
-   * 线程亲和（断开→重连→resume）由应用侧在该回调内经 transport/宿主 store 管理，包内不做连接。
+   * 运行时切换后钩（P3 可选）。
    */
   onRuntimeChange?: (runtimeId: string) => void
 }
-
-/** `resolveMarkProposal` 缺省空函数（见上；文档注明，不静默失败：本地态照常流转）。 */
-const NOOP_RESOLVE: ResolveMarkProposal = () => {}
 
 const EMPTY_MESSAGES: ChatMessage[] = []
 
@@ -103,10 +84,12 @@ export function ChatPanel({
   runtimes,
   thoughtOptions,
   className,
-  onLocateChapter,
-  onResolveMarkProposal,
   renderBusinessResult,
   renderPlanCard,
+  renderToolOverride,
+  renderToolFailureGuide,
+  renderMessageExtras,
+  isPromotedMessage,
   onGenerativeSubmit,
   onEditMessage,
   onRuntimeChange,
@@ -119,10 +102,10 @@ export function ChatPanel({
   const timeline = useChatTimeline(messages, {
     pendingToolCallId: state.pendingPermission?.toolCallId ?? null,
     scopeKey: thread?.id ?? 'default',
+    isPromotedMessage,
   })
 
   const thinkingValue = state.modelConfig.thinkingLevel ?? thoughtOptions?.[0] ?? ''
-  const resolveMarkProposal = onResolveMarkProposal ?? NOOP_RESOLVE
 
   return (
     <div className={className} data-testid="chat-panel">
@@ -167,18 +150,15 @@ export function ChatPanel({
               message={item.message}
               threadId={thread?.id}
               theme={theme}
-              resolveMarkProposal={resolveMarkProposal}
               pendingPermission={state.pendingPermission}
               onPermissionRespond={actions.respondPermission}
               renderBusinessResult={renderBusinessResult}
               renderPlanCard={renderPlanCard}
+              renderToolOverride={renderToolOverride}
+              renderToolFailureGuide={renderToolFailureGuide}
+              renderMessageExtras={renderMessageExtras}
               onGenerativeSubmit={onGenerativeSubmit}
               onEditMessage={onEditMessage}
-              onChapterPlanSelect={
-                onLocateChapter
-                  ? (payload) => onLocateChapter(payload.entry.flatIndex)
-                  : undefined
-              }
             />
           ) : (
             <div key={item.key} data-testid="chat-work-log">
@@ -186,18 +166,15 @@ export function ChatPanel({
                 group={item}
                 theme={theme}
                 threadId={thread?.id}
-                resolveMarkProposal={resolveMarkProposal}
                 pendingPermission={state.pendingPermission}
                 onPermissionRespond={actions.respondPermission}
                 renderBusinessResult={renderBusinessResult}
                 renderPlanCard={renderPlanCard}
+                renderToolOverride={renderToolOverride}
+                renderToolFailureGuide={renderToolFailureGuide}
+                renderMessageExtras={renderMessageExtras}
                 onGenerativeSubmit={onGenerativeSubmit}
                 onEditMessage={onEditMessage}
-                onChapterPlanSelect={
-                  onLocateChapter
-                    ? (payload) => onLocateChapter(payload.entry.flatIndex)
-                    : undefined
-                }
               />
             </div>
           ),

@@ -7,11 +7,6 @@
  * - cwd 一律可选：有工作区就用用户目录，没有就主进程沙箱 cwd（纯阅读场景）。
  */
 
-import type {
-  MontreeSnapshotArgs,
-  MontreeSnapshotResource,
-} from '../agent/montree-snapshot.js'
-
 /** 主进程单例连接状态；UI 按钮/指示灯跟这个走 */
 export type AcpConnectionStatus =
   | 'disconnected'
@@ -347,19 +342,6 @@ export interface AcpPermissionResponsePayload {
   requestId: number
   outcome: AcpPermissionOutcome
 }
-
-/** 主进程向渲染进程索取 Montree 内存快照 */
-export interface AcpSnapshotRequestEvent {
-  requestId: number
-  /** 要哪一类快照（当前文档、目录等） */
-  resource: MontreeSnapshotResource
-  args?: MontreeSnapshotArgs
-}
-
-/** 用 ok 判别成功/失败，避免 content 与 message 同时可选对不齐 */
-export type AcpSnapshotResponsePayload =
-  | { requestId: number; ok: true; content: string }
-  | { requestId: number; ok: false; message: string }
 
 /** 本机 Codex 登录态粗检（无密钥内容） */
 export interface AcpAuthPreflightResult {

@@ -39,9 +39,7 @@ import {
   getToolStateBadge,
   type AiToolState,
 } from './tool-shell.js'
-import { Button } from './button.js'
 import { toolMessageNeedsApproval } from '@yitom/chat-core'
-import { isProposeMarkToolTitle } from '@yitom/chat-core'
 import {
   toToolDisplayModel,
   type ToolDisplayState,
@@ -92,67 +90,6 @@ function toAiToolState(state: ToolDisplayState): AiToolState {
   }
 }
 
-export type MarkProposalFailureCode =
-  | 'wrong-chapter'
-  | 'no-excerpt'
-  | 'reader-not-ready'
-  | 'unknown'
-
-export interface MarkProposalFailureGuide {
-  code: MarkProposalFailureCode
-  message: string
-  flatIndex?: number
-  canOpenChapter: boolean
-  canSelectText: boolean
-}
-
-/**
- * 自宿主 `lib/agent/mark-proposal-failure.ts` 的纯分类部分（包内复刻，不进 barrel）：
- * 唯一改动：`useReaderNavigationStore.getState().nav.flatIndex` 改为入参 `navFlatIndex`（宿主传 store 值；缺省 -1）。
- */
-function classifyMarkProposalFailure(
-  message: string,
-  navFlatIndex = -1,
-): MarkProposalFailureGuide {
-  const text = message.trim() || '标记定位失败'
-  const navFlat = navFlatIndex
-
-  const lower = text.toLowerCase()
-  if (/未就绪|未打开|没有打开/.test(text)) {
-    return {
-      code: 'reader-not-ready',
-      message: text,
-      canOpenChapter: false,
-      canSelectText: false,
-    }
-  }
-  if (/打开该章|对应章|翻到|当前页|找不到该摘录|未在/.test(text) || /not found/i.test(lower)) {
-    return {
-      code: /章|chapter|flatindex/i.test(text) ? 'wrong-chapter' : 'no-excerpt',
-      message: text,
-      flatIndex: navFlat >= 0 ? navFlat : undefined,
-      canOpenChapter: navFlat >= 0,
-      canSelectText: true,
-    }
-  }
-  if (/划词|选区|selection/.test(text)) {
-    return {
-      code: 'no-excerpt',
-      message: text,
-      flatIndex: navFlat >= 0 ? navFlat : undefined,
-      canOpenChapter: false,
-      canSelectText: true,
-    }
-  }
-  return {
-    code: 'unknown',
-    message: text,
-    flatIndex: navFlat >= 0 ? navFlat : undefined,
-    canOpenChapter: navFlat >= 0,
-    canSelectText: true,
-  }
-}
-
 interface AgentToolCallCardProps {
   message: AcpChatMessage
   /**
@@ -164,24 +101,17 @@ interface AgentToolCallCardProps {
   bare?: boolean
   /** 工作记录已提供展开按钮，直接显示详情，不再叠第二层工具头。 */
   detailsOnly?: boolean
-  /** 当前待审批（宿主 `useAcpPendingPermission()` 值直传；`null` 即无待审批） */
+  /** 当前待审批（`null` 即无待审批） */
   pending?: AgentApprovalPending | null
-  /** 审批响应（宿主 `respondPermissionRequest(pending, optionId)` 直传；缺省静默） */
+  /** 审批响应（缺省静默） */
   onRespond?: (optionId: string | null) => void
-  /** 失败恢复：打开该章（宿主 `openChapterForMarkRecovery` 直传；缺省静默） */
-  onRecoverChapter?: (flatIndex?: number) => void
-  /** 失败恢复：去划词（宿主 `promptSelectTextForMarkRecovery` 直传；缺省静默） */
-  onPromptSelectText?: () => void
-  /** 失败分类用的当前章节（宿主 `reader-navigation-store.nav.flatIndex` 直传；缺省 -1） */
-  navFlatIndex?: number
-  /**
-   * 宿主业务结果槽（stays 的 `ToolBusinessResult` 由宿主传
-   * `<ToolBusinessResult message={message}/>`；缺省不渲染；`suppressBusinessResult` 照旧优先）。
-   */
+  /** 宿主可选：工具失败时的自定义恢复/引导操作（渲染在折叠容器外） */
+  renderFailureGuide?: (message: AcpChatMessage) => ReactNode
+  /** 宿主业务结果槽（缺省不渲染；`suppressBusinessResult` 照旧优先）。 */
   businessResultSlot?: ReactNode
 }
 
-export function AgentToolCallCard({ message, suppressBusinessResult, bare, detailsOnly, pending = null, onRespond, onRecoverChapter, onPromptSelectText, navFlatIndex = -1, businessResultSlot }: AgentToolCallCardProps) {
+export function AgentToolCallCard({ message, suppressBusinessResult, bare, detailsOnly, pending = null, onRespond, renderFailureGuide, businessResultSlot }: AgentToolCallCardProps) {
   const pendingPermission = pending
   const needsApproval = toolMessageNeedsApproval(message, pendingPermission)
   const display = toToolDisplayModel(message, { needsApproval })
@@ -216,45 +146,10 @@ export function AgentToolCallCard({ message, suppressBusinessResult, bare, detai
   }, [display.state])
 
   const failed = display.state === 'failed'
-  const proposeFailed =
-    failed &&
-    (isProposeMarkToolTitle(message.toolTitle) ||
-      /propose.?mark|suggest.?chapters/i.test(message.toolTitle ?? ''))
-  const failureGuide = proposeFailed
-    ? classifyMarkProposalFailure(detail || message.toolTitle || '标记定位失败', navFlatIndex)
-    : null
   // 失败时用业务说明，不再把原始报错塞进 pre
   const hasTextDetail =
     Boolean(detail && detail !== message.toolTitle && diffs.length === 0) && !failed
-  // 失败恢复操作（打开该章/去划词）在折叠外常驻：收起也能恢复，不依赖详情展开
-  const recoveryActions = failureGuide ? (
-    <div className="flex flex-wrap gap-1.5 px-2.5 pb-2">
-      {failureGuide.canOpenChapter ? (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          className="h-7 px-2.5 text-[11px]"
-          onClick={() => {
-            onRecoverChapter?.(failureGuide.flatIndex)
-          }}
-        >
-          打开该章
-        </Button>
-      ) : null}
-      {failureGuide.canSelectText ? (
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          className="h-7 px-2.5 text-[11px]"
-          onClick={() => onPromptSelectText?.()}
-        >
-          去划词
-        </Button>
-      ) : null}
-    </div>
-  ) : null
+  const recoveryActions = failed ? renderFailureGuide?.(message) ?? null : null
 
   const details = (
     <>

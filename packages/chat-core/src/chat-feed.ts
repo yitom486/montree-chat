@@ -1,11 +1,8 @@
 import type { ChatMessage, ChatToolDiff } from './chat-message.js'
 import type { AcpPlanEntry } from './plan.js'
-import type { ChatMarkProposal } from './mark-promotion.js'
 import type { AcpMessageAttachment } from './attachments.js'
 import { isToolActiveStatus } from './chat-message.js'
 import { enrichAcpToolMessage } from './enrich-tool-message.js'
-import { promoteChapterMarkPlansToLastAgent } from './chapter-mark-plans.js'
-import { promoteMarkProposalsToLastAgent } from './mark-promotion.js'
 import { pruneIntermediateAgentReplies } from './prune-agent-replies.js'
 import { isGenericToolName } from './tool-call-metadata.js'
 
@@ -33,6 +30,10 @@ export interface ChatFeedState {
 export interface ChatFeedCtx {
   now?: () => number
   createId?: (role: string) => string
+  /** 宿主可选工具消息扩展 enrich（在通用 present 解析之后执行） */
+  enrichToolMessage?: (message: ChatMessage) => ChatMessage
+  /** 宿主可选回合收尾扩展（在通用 prune + enrich 之后执行） */
+  finalizeMessages?: (messages: ChatMessage[], meta?: Record<string, unknown>) => ChatMessage[]
 }
 
 /** 工具调用干净输入（宿主先用 core 解析函数把 ACP 线路命名归一化，不在本归约器处理 `tool_call_id` 双拼） */
@@ -54,8 +55,8 @@ export type ChatFeedEvent =
   | { type: 'user-append'; text: string; attachments?: AcpMessageAttachment[] }
   | { type: 'system-append'; text: string }
   | { type: 'text-chunk'; role: 'agent' | 'thought' | 'user'; text: string }
-  | { type: 'tool-call'; call: ChatFeedToolCall; proposalFallback?: ChatMarkProposal | null }
-  | { type: 'tool-chunk'; toolCallId: string; text: string; proposalFallback?: ChatMarkProposal | null }
+  | { type: 'tool-call'; call: ChatFeedToolCall; meta?: Record<string, unknown> }
+  | { type: 'tool-chunk'; toolCallId: string; text: string; meta?: Record<string, unknown> }
   | { type: 'plan'; entries: AcpPlanEntry[]; active: boolean }
   /**
    * 计划删除（对 ACP `plan_removed`）：feed 只维护单例 plan 消息（无 planId 区分），
@@ -63,7 +64,7 @@ export type ChatFeedEvent =
    */
   | { type: 'plan-remove' }
   | { type: 'begin-reply' }
-  | { type: 'finish-turn'; proposalFallback?: ChatMarkProposal | null; settle?: boolean }
+  | { type: 'finish-turn'; meta?: Record<string, unknown>; settle?: boolean }
   | { type: 'freeze-light' }
   | { type: 'cancel-tools' }
   /**
@@ -86,26 +87,33 @@ function emptyAgentIndex(messages: ChatMessage[]): number {
   )
 }
 
-/** 收尾：prune → enrich → 提议 promote → 章计划 promote（宿主 `finalizeThreadMessages(prune…)` 同序） */
+/** 通用收尾：prune → enrich → 宿主扩展 finalizeMessages。 */
 export function finalizeFeedMessages(
   messages: ChatMessage[],
-  proposalFallback: ChatMarkProposal | null = null,
+  opts?: {
+    enrichToolMessage?: (message: ChatMessage) => ChatMessage
+    finalizeMessages?: (messages: ChatMessage[], meta?: Record<string, unknown>) => ChatMessage[]
+    meta?: Record<string, unknown>
+  },
 ): ChatMessage[] {
-  return promoteChapterMarkPlansToLastAgent(
-    promoteMarkProposalsToLastAgent(
-      pruneIntermediateAgentReplies(messages).map((m) =>
-        m.role === 'tool' ? enrichAcpToolMessage(m) : m,
-      ),
-      proposalFallback,
-    ),
+  const enriched = pruneIntermediateAgentReplies(messages).map((m) =>
+    m.role === 'tool' ? enrichAcpToolMessage(m, opts?.enrichToolMessage) : m,
   )
+  return opts?.finalizeMessages ? opts.finalizeMessages(enriched, opts.meta) : enriched
 }
 
 function finalizeIfQuiet(
   messages: ChatMessage[],
-  proposalFallback: ChatMarkProposal | null = null,
+  ctx?: ChatFeedCtx,
+  meta?: Record<string, unknown>,
 ): ChatMessage[] {
-  return hasStreamingAgent(messages) ? messages : finalizeFeedMessages(messages, proposalFallback)
+  return hasStreamingAgent(messages)
+    ? messages
+    : finalizeFeedMessages(messages, {
+        enrichToolMessage: ctx?.enrichToolMessage,
+        finalizeMessages: ctx?.finalizeMessages,
+        meta,
+      })
 }
 
 function freezeStreaming(messages: ChatMessage[], now: number): ChatMessage[] {
@@ -232,19 +240,15 @@ export function applyChatEvent(
         createdAt: prev?.createdAt ?? now(),
         updatedAt: now(),
         streaming: isToolActiveStatus(status),
-        markProposal: prev?.markProposal,
-        markProposalStatus: prev?.markProposalStatus,
-        markProposals: prev?.markProposals,
-        chapterMarkPlan: prev?.chapterMarkPlan,
       }
-      const message = enrichAcpToolMessage(base)
+      const message = enrichAcpToolMessage(base, ctx?.enrichToolMessage)
       if (idx >= 0) messages[idx] = message
       else {
         const emptyIdx = emptyAgentIndex(messages)
         if (emptyIdx >= 0) messages.splice(emptyIdx, 0, message)
         else messages.push(message)
       }
-      return { ...state, messages: finalizeIfQuiet(messages, event.proposalFallback ?? null) }
+      return { ...state, messages: finalizeIfQuiet(messages, ctx, event.meta) }
     }
 
     case 'tool-chunk': {
@@ -279,7 +283,7 @@ export function applyChatEvent(
           toolStatus: prev.toolStatus ?? 'in_progress',
         }
       }
-      return { ...state, messages: finalizeIfQuiet(messages, event.proposalFallback ?? null) }
+      return { ...state, messages: finalizeIfQuiet(messages, ctx, event.meta) }
     }
 
     case 'plan': {
@@ -333,7 +337,11 @@ export function applyChatEvent(
       const frozen = freezeStreaming(state.messages, now())
       return {
         turnSettled: event.settle === false ? state.turnSettled : true,
-        messages: finalizeFeedMessages(frozen, event.proposalFallback ?? null),
+        messages: finalizeFeedMessages(frozen, {
+          enrichToolMessage: ctx?.enrichToolMessage,
+          finalizeMessages: ctx?.finalizeMessages,
+          meta: event.meta,
+        }),
       }
     }
 

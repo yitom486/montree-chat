@@ -19,7 +19,22 @@ import type { ChatMessage as AcpChatMessage } from '@yitom/chat-core'
  * （筛选/定位/预览挂载）归结果自身，chunk/主题更新不重置。
  * component-ui 的选择提交经 onGenerativeSubmit 回到原 ACP 会话。
  */
-export function AgentResultEntry({ message, threadId, prompting, onGenerativeSubmit, pending = null, onRespond, onRecoverChapter, onPromptSelectText, navFlatIndex, businessResultSlot }: { message: AcpChatMessage; threadId?: string; prompting?: boolean; onGenerativeSubmit?: (payload: GenerativeSubmitPayload) => void; pending?: AgentApprovalPending | null; onRespond?: (optionId: string | null) => void; onRecoverChapter?: (flatIndex?: number) => void; onPromptSelectText?: () => void; navFlatIndex?: number; businessResultSlot?: ReactNode }) {
+export function AgentResultEntry({
+  message,
+  pending = null,
+  onRespond,
+  renderToolFailureGuide,
+  businessResultSlot,
+}: {
+  message: AcpChatMessage
+  threadId?: string
+  prompting?: boolean
+  onGenerativeSubmit?: (payload: GenerativeSubmitPayload) => void
+  pending?: AgentApprovalPending | null
+  onRespond?: (optionId: string | null) => void
+  renderToolFailureGuide?: (message: AcpChatMessage) => ReactNode
+  businessResultSlot?: ReactNode
+}) {
   return (
     <AgentChatItem
       variant="card"
@@ -35,9 +50,7 @@ export function AgentResultEntry({ message, threadId, prompting, onGenerativeSub
         bare
         pending={pending}
         onRespond={onRespond}
-        onRecoverChapter={onRecoverChapter}
-        onPromptSelectText={onPromptSelectText}
-        navFlatIndex={navFlatIndex}
+        renderFailureGuide={renderToolFailureGuide}
       />
       <div className="min-w-0 border-t border-border/40 px-2 py-2">
         {businessResultSlot}

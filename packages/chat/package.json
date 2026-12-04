@@ -2,14 +2,12 @@
   "name": "@yitom/chat",
   "version": "0.1.26",
   "type": "module",
-  "description": "Montree 聊天与阅读器 SDK 统一出口包：contracts, reader-core, annotations, chat-core, chat-ui, chat-session",
+  "description": "通用 ACP 聊天 SDK 统一出口包：contracts, chat-core, chat-ui, chat-session",
   "dependencies": {
-    "@yitom/annotations": "^0.1.26",
     "@yitom/chat-core": "^0.1.26",
     "@yitom/chat-session": "^0.1.26",
     "@yitom/chat-ui": "^0.1.26",
-    "@yitom/contracts": "^0.1.26",
-    "@yitom/reader-core": "^0.1.26"
+    "@yitom/contracts": "^0.1.26"
   },
   "peerDependencies": {
     "react": "^19.2.0",
@@ -31,14 +29,6 @@
     "./contracts": {
       "types": "./dist/contracts.d.ts",
       "default": "./dist/contracts.js"
-    },
-    "./reader-core": {
-      "types": "./dist/reader-core.d.ts",
-      "default": "./dist/reader-core.js"
-    },
-    "./annotations": {
-      "types": "./dist/annotations.d.ts",
-      "default": "./dist/annotations.js"
     },
     "./chat-core": {
       "types": "./dist/chat-core.d.ts",

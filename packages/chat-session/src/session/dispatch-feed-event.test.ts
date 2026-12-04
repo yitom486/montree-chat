@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { toProposedMark } from '@yitom/annotations'
 import { PRESENT_SCHEMA_VERSION } from '@yitom/contracts'
-import type { ChatFeedEvent, ChatMarkProposal, ChatMessage } from '@yitom/chat-core'
+import type { ChatFeedEvent, ChatMessage } from '@yitom/chat-core'
 import { createChatSessionStore } from './store.js'
 import type { ChatStoragePort, ChatThread } from './types.js'
 
@@ -29,13 +28,6 @@ function threadOf(store: ReturnType<typeof createChatSessionStore>, id: string) 
   const thread = store.getState().threads.find((t) => t.id === id)
   if (!thread) throw new Error(`missing thread ${id}`)
   return thread
-}
-
-function pendingFallback(): ChatMarkProposal {
-  return {
-    proposal: toProposedMark({ id: 'p1', excerpt: '摘', note: 'x', source: 'agent' }),
-    status: 'pending',
-  }
 }
 
 describe('dispatchFeedEvent 显式目标隔离', () => {
@@ -131,52 +123,25 @@ describe('dispatchFeedEvent 事件语义', () => {
     ])
   })
 
-  it('tool-call 的 proposalFallback 落到末条 agent，对照 ingestToolCall 丢弃', () => {
-    const viaDispatch = createChatSessionStore(harness())
-    const viaIngest = createChatSessionStore(harness())
-    for (const store of [viaDispatch, viaIngest]) {
-      store.appendUser('q')
-      store.beginReply()
-      store.ingestTextChunk('ans')
-      store.finishTurn()
-    }
-    const id = viaDispatch.getState().activeThreadId!
+  it('tool-call / tool-chunk 透传 meta 给宿主 finalizeMessages 扩展', () => {
+    const finalizeMessages = (messages: ChatMessage[], meta?: Record<string, unknown>) =>
+      meta?.tag
+        ? messages.map((m) => (m.role === 'agent' ? { ...m, text: `${m.text}[${String(meta.tag)}]` } : m))
+        : messages
+    const store = createChatSessionStore({ ...harness(), finalizeMessages })
+    store.appendUser('q')
+    store.beginReply()
+    store.ingestTextChunk('ans')
+    store.finishTurn()
+    const id = store.getState().activeThreadId!
     const call = { toolCallId: 't1', title: '读文件', kind: 'read', status: 'completed' as const }
-    viaDispatch.dispatchFeedEvent(id, { type: 'tool-call', call, proposalFallback: pendingFallback() })
-    viaIngest.ingestToolCall(call)
+    store.dispatchFeedEvent(id, { type: 'tool-call', call, meta: { tag: 'call' } })
+    expect(threadOf(store, id).feed.messages.find((m) => m.role === 'agent')?.text).toBe('ans[call]')
 
-    const agentsWithProposal = (store: typeof viaDispatch) =>
-      threadOf(store, store.getState().activeThreadId!).feed.messages.filter((m) =>
-        (m.markProposals ?? []).some((e) => e.proposal.id === 'p1'),
-      )
-    expect(agentsWithProposal(viaDispatch)).toHaveLength(1)
-    expect(agentsWithProposal(viaIngest)).toHaveLength(0)
-  })
-
-  it('tool-chunk 合并正文且携带 fallback，对照 ingestToolChunk 只合并不带提议', () => {
-    const viaDispatch = createChatSessionStore(harness())
-    const viaIngest = createChatSessionStore(harness())
-    for (const store of [viaDispatch, viaIngest]) {
-      store.appendUser('q')
-      store.beginReply()
-      store.ingestTextChunk('ans')
-      store.finishTurn()
-      store.ingestToolCall({ toolCallId: 't1', title: '读', kind: 'read', status: 'in_progress' })
-    }
-    const id = viaDispatch.getState().activeThreadId!
-    viaDispatch.dispatchFeedEvent(id, { type: 'tool-chunk', toolCallId: 't1', text: '+more', proposalFallback: pendingFallback() })
-    viaIngest.ingestToolChunk('t1', '+more')
-
-    const toolOf = (store: typeof viaDispatch) =>
-      threadOf(store, store.getState().activeThreadId!).feed.messages.find(
-        (m) => m.role === 'tool' && m.toolCallId === 't1',
-      )!
-    expect(toolOf(viaDispatch).toolContentText).toContain('+more')
-    expect(toolOf(viaIngest).toolContentText).toContain('+more')
-    const proposalsOf = (store: typeof viaDispatch) =>
-      threadOf(store, store.getState().activeThreadId!).feed.messages.flatMap((m) => m.markProposals ?? [])
-    expect(proposalsOf(viaDispatch).some((e) => e.proposal.id === 'p1')).toBe(true)
-    expect(proposalsOf(viaIngest)).toHaveLength(0)
+    store.dispatchFeedEvent(id, { type: 'tool-chunk', toolCallId: 't1', text: '+more', meta: { tag: 'chunk' } })
+    const tool = threadOf(store, id).feed.messages.find((m) => m.role === 'tool' && m.toolCallId === 't1')!
+    expect(tool.toolContentText).toContain('+more')
+    expect(threadOf(store, id).feed.messages.find((m) => m.role === 'agent')?.text).toBe('ans[call][chunk]')
   })
 
   it('plan 建单例卡，plan-remove 删除；空 feed 上 plan-remove 零通知', () => {
@@ -214,9 +179,14 @@ describe('dispatchFeedEvent 事件语义', () => {
     expect(lightFeed.messages.every((m) => !m.streaming)).toBe(true)
   })
 
-  it('finish-turn 透传 proposalFallback 并只产生一次通知和落盘', () => {
+  it('finish-turn 透传 meta 并只产生一次通知和落盘，transformThreadMessages 原地变换目标线程', () => {
     const storage = mockStorage()
-    const store = createChatSessionStore({ ...harness(), storage })
+    const store = createChatSessionStore({
+      ...harness(),
+      storage,
+      finalizeMessages: (messages, meta) =>
+        meta?.done ? messages.map((m) => (m.role === 'agent' ? { ...m, text: `${m.text}!` } : m)) : messages,
+    })
     const id = store.getState().activeThreadId!
     store.appendUser('q')
     store.beginReply()
@@ -224,10 +194,13 @@ describe('dispatchFeedEvent 事件语义', () => {
     let notified = 0
     store.subscribe(() => { notified += 1 })
     const savedBefore = storage.saved.length
-    store.dispatchFeedEvent(id, { type: 'finish-turn', proposalFallback: pendingFallback() })
-    expect(threadOf(store, id).feed.messages.flatMap((message) => message.markProposals ?? []).some((entry) => entry.proposal.id === 'p1')).toBe(true)
+    store.dispatchFeedEvent(id, { type: 'finish-turn', meta: { done: true } })
+    expect(threadOf(store, id).feed.messages.find((m) => m.role === 'agent')?.text).toBe('ans!')
     expect(notified).toBe(1)
     expect(storage.saved.length).toBe(savedBefore + 1)
+
+    store.transformThreadMessages((msgs) => msgs.map((m) => (m.role === 'agent' ? { ...m, text: 'transformed' } : m)), id)
+    expect(threadOf(store, id).feed.messages.find((m) => m.role === 'agent')?.text).toBe('transformed')
   })
 
   it('rollback-turn 只删 keepIds 之外的 agent/thought，工具与用户保留', () => {
@@ -311,16 +284,6 @@ describe('历史导入保留与后续事件隔离', () => {
         role: 'agent',
         text: '好',
         createdAt: 2,
-        markProposal: toProposedMark({ id: 'p0', excerpt: 'e', note: 'n', source: 'agent' }),
-        markProposalStatus: 'pending',
-        markProposals: [
-          {
-            proposal: toProposedMark({ id: 'p0', excerpt: 'e', note: 'n', source: 'agent' }),
-            status: 'pending',
-            toolCallId: 't0',
-          },
-        ],
-        chapterMarkPlan: [{ id: 'c1', flatIndex: 2, title: '第三章', reason: '干货', status: 'pending' }],
         presentResult: {
           schemaVersion: PRESENT_SCHEMA_VERSION,
           kind: 'html-artifact',
@@ -354,8 +317,6 @@ describe('历史导入保留与后续事件隔离', () => {
     expect(got.feed.messages).toEqual(rich.feed.messages)
     expect(got.feed.messages.map((m) => m.id)).toEqual(['u-1', 'a-1', 't-1'])
     expect(got.feed.messages[0]!.attachments?.[0]?.previewUrl).toBe('blob:preview')
-    expect(got.feed.messages[1]!.markProposals?.[0]?.proposal.id).toBe('p0')
-    expect(got.feed.messages[1]!.chapterMarkPlan?.[0]?.title).toBe('第三章')
     expect(got.feed.messages[1]!.presentResult?.id).toBe('r1')
     expect(got.feed.turnSettled).toBe(true)
   })
@@ -424,6 +385,6 @@ describe('历史导入保留与后续事件隔离', () => {
     const tool = threadOf(store, 'pkg-rich').feed.messages.find((m) => m.id === 't-1')!
     expect(tool.toolContentText).toContain('+tail')
     expect(tool.toolCallId).toBe('t0')
-    expect(threadOf(store, 'pkg-rich').feed.messages.find((m) => m.id === 'a-1')!.markProposals).toHaveLength(1)
+    expect(threadOf(store, 'pkg-rich').feed.messages.find((m) => m.id === 'a-1')!.presentResult?.id).toBe('r1')
   })
 })

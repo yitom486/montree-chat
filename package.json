@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Montree chat SDK: protocol contracts, annotations, reader-core, chat-core, chat-ui, chat-session",
+  "description": "Generic ACP chat SDK: contracts, chat-core, chat-ui, chat-session",
   "workspaces": [
     "packages/*"
   ],

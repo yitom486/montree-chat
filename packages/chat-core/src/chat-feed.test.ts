@@ -195,8 +195,13 @@ describe('chat-feed 冻结与收尾', () => {
     expect(s.messages[0]).toMatchObject({ toolStatus: 'cancelled', streaming: true })
   })
 
-  it('finish-turn 提议 promote：工具提议挂到最后 agent 下', () => {
-    const c = ctx()
+  it('finish-turn 宿主扩展钩子：enrichToolMessage 与 finalizeMessages 生效', () => {
+    const c = {
+      ...ctx(),
+      enrichToolMessage: (m: import('./chat-message.js').ChatMessage) => ({ ...m, text: `${m.text}:enriched` }),
+      finalizeMessages: (msgs: import('./chat-message.js').ChatMessage[], meta?: Record<string, unknown>) =>
+        msgs.map((m) => (m.role === 'agent' ? { ...m, text: `${m.text}[${String(meta?.tag ?? 'ok')}]` } : m)),
+    }
     let s = applyChatEvent(empty(), { type: 'user-append', text: 'q' }, c)
     s = applyChatEvent(s, { type: 'text-chunk', role: 'agent', text: '答' }, c)
     s = applyChatEvent(
@@ -207,22 +212,11 @@ describe('chat-feed 冻结与收尾', () => {
       },
       c,
     )
-    // 直接挂提议字段模拟 enrich 产出，再收尾 promote
-    const withProposal = {
-      ...s,
-      messages: s.messages.map((m) =>
-        m.toolCallId === 't'
-          ? {
-              ...m,
-              markProposal: { id: 'p1', kind: 'highlight' as const, excerpt: 'e', note: '', source: 'agent' as const },
-              markProposalStatus: 'pending' as const,
-            }
-          : m,
-      ),
-    }
-    const done = applyChatEvent(withProposal, { type: 'finish-turn' }, c)
+    const done = applyChatEvent(s, { type: 'finish-turn', meta: { tag: 'done' } }, c)
     const agent = done.messages.find((m) => m.role === 'agent')
-    expect(agent?.markProposals?.map((r) => r.proposal.id)).toEqual(['p1'])
+    const tool = done.messages.find((m) => m.role === 'tool')
+    expect(agent?.text).toBe('答[done]')
+    expect(tool?.text).toContain(':enriched')
   })
 
   it('rollback-turn：只删本回合 agent/thought，工具/用户/旧 agent 保留', () => {

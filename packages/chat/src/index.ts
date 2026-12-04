@@ -16,7 +16,6 @@ export {
   err,
   type AppError,
   DEFAULT_ACP_RUNTIME_ID,
-  isSameWorkspace,
 } from './contracts.js'
 
 // 4. 会话管理（排查同名导出后导出核心面板与状态）

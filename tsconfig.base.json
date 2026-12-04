@@ -15,8 +15,6 @@
       "@yitom/contracts": ["./packages/contracts/src/index.ts"],
       "@yitom/contracts/core/*": ["./packages/contracts/src/core/*"],
       "@yitom/contracts/types/*": ["./packages/contracts/src/types/*"],
-      "@yitom/reader-core": ["./packages/reader-core/src/index.ts"],
-      "@yitom/annotations": ["./packages/annotations/src/index.ts"],
       "@yitom/chat-core": ["./packages/chat-core/src/index.ts"],
       "@yitom/chat-ui": ["./packages/chat-ui/src/index.ts"],
       "@yitom/chat-ui/lazy": ["./packages/chat-ui/src/ui/chat-markdown.lazy.tsx"],

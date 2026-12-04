@@ -17,12 +17,6 @@
       "path": "../contracts/tsconfig.build.json"
     },
     {
-      "path": "../reader-core/tsconfig.build.json"
-    },
-    {
-      "path": "../annotations/tsconfig.build.json"
-    },
-    {
       "path": "../chat-core/tsconfig.build.json"
     },
     {
@@ -33,4 +27,3 @@
     }
   ]
 }
-

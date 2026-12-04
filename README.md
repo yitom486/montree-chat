@@ -1,19 +1,17 @@
 # montree-chat
 
-Montree 聊天 SDK：ACP 协议契约、批注/阅读器复用逻辑与聊天渲染 UI 的独立仓库。
-从 `montree` 主仓 `packages/` 整体迁出（历史留在主仓，本仓从 0.1.0 起独立版本）。
+通用 ACP 聊天 SDK：通用协议基础契约、零 React 聊天核心、聊天渲染 UI 与会话绑定。
+Montree 桌面与阅读器专属逻辑（`reader-core`、`annotations`、桌面 IPC/文档契约、批注提议卡片）已迁回 `montree` 主仓，本仓专注可复用的通用聊天能力与 Generative UI / MCP Apps 渲染基础设施。
 
 ## 包
 
 | 包 | 说明 |
 |---|---|
-| `@yitom/chat` | **统一出口聚合包**：聚合六包与样式，推荐外部项目消费此单包 |
-| `@yitom/contracts` | 协议契约：类型/错误/IPC 通道（纯类型 + 轻逻辑） |
-| `@yitom/reader-core` | 阅读器纯逻辑（EPUB/PDF 导航、选区、批注几何） |
-| `@yitom/annotations` | 批注纯逻辑（marks/提议/Anki 导出输入） |
-| `@yitom/chat-core` | 聊天纯逻辑：feed 归约、时间线分组、工具展示映射（零 React） |
-| `@yitom/chat-ui` | 聊天渲染 UI：Streamdown 正文、气泡、工作记录、artifact 卡（Base UI 原语，见包 README 消费方接入） |
-| `@yitom/chat-session` | 会话绑定：线程 store、ACP 事件 ingest、ChatPanel |
+| `@yitom/chat` | **统一出口聚合包**：聚合四包与样式，推荐外部项目消费此单包 |
+| `@yitom/contracts` | 通用基础契约：`Result`/`AppError`、ACP DTO、通用呈现/Artifact 协议 |
+| `@yitom/chat-core` | 聊天纯逻辑：feed 归约（支持宿主扩展钩子）、时间线分组、工具展示映射（零 React） |
+| `@yitom/chat-ui` | 聊天渲染 UI：Streamdown 正文、气泡、工作记录、审批卡、通用扩展槽、Artifact / Generative UI 卡 |
+| `@yitom/chat-session` | 会话绑定：线程 store（含 `transformThreadMessages` 通用扩展）、ACP 事件 ingest、ChatPanel |
 
 依赖闭包自洽：消费 `@yitom/chat` 或 `@yitom/chat-ui` 对外只需 `react`/`react-dom` peer（`^19.2.0`）。
 

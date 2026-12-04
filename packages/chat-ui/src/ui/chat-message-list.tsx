@@ -49,26 +49,23 @@ import { cn } from './cn.js'
 
 /** 业务透传（与 `ChatMessageBubble` 同名同义，宿主原值直传）。 */
 type ChatMessageListBubbleContext = Omit<Pick<ComponentProps<typeof ChatMessageBubble>,
-  | 'resolveMarkProposal'
   | 'pendingPermission'
   | 'theme'
-  | 'navFlatIndex'
   | 'onPermissionRespond'
-  | 'onDismissProposedMark'
-  | 'onAdoptMarkProposal'
-  | 'onMarkProposalError'
-  | 'onRecoverChapter'
-  | 'onPromptSelectText'
-  | 'onChapterPlanSelect'
   | 'onEditMessage'
   | 'threadId'
   | 'prompting'
   | 'onGenerativeSubmit'
   | 'renderBusinessResult'
   | 'renderPlanCard'
+  | 'renderToolOverride'
+  | 'renderToolFailureGuide'
+  | 'renderMessageExtras'
 >, 'pendingPermission'> & {
   /** 当前待审批（无则 null；缺省 null） */
   pendingPermission?: AgentApprovalPending | null
+  /** 宿主可选：将某条工具/过程消息提升为主时间线单条展示 */
+  isPromotedMessage?: (msg: ChatMessage, allMessages: ChatMessage[]) => boolean
 }
 
 export interface ChatMessageListProps extends ChatMessageListBubbleContext, HTMLAttributes<HTMLDivElement> {
@@ -161,38 +158,31 @@ export const ChatMessageList = memo(function ChatMessageList(
     renderMessageFooter,
     onLinkClick,
     ref,
-    resolveMarkProposal,
     theme,
-    navFlatIndex,
     onPermissionRespond,
-    onDismissProposedMark,
-    onAdoptMarkProposal,
-    onMarkProposalError,
-    onRecoverChapter,
-    onPromptSelectText,
-    onChapterPlanSelect,
     onEditMessage,
     onGenerativeSubmit,
     renderBusinessResult,
     renderPlanCard,
+    renderToolOverride,
+    renderToolFailureGuide,
+    renderMessageExtras,
+    isPromotedMessage,
     // 根 DOM 透传：右键外壳 `asChild` 经 Slot 把 `onContextMenu` 等注入直接子节点，
     // 此处铺根 div（className 与内部合并），行为与旧裸 div 一致。
     className: rootClassName,
     ...rootDomProps
   } = props
   const bubbleContext = {
-    resolveMarkProposal,
     theme,
-    navFlatIndex,
     onPermissionRespond,
-    onDismissProposedMark,
-    onRecoverChapter,
-    onPromptSelectText,
-    onChapterPlanSelect,
     onEditMessage,
     onGenerativeSubmit,
     renderBusinessResult,
     renderPlanCard,
+    renderToolOverride,
+    renderToolFailureGuide,
+    renderMessageExtras,
   }
   const [nowMs, setNowMs] = useState(() => Date.now())
   // 宿主能力经 context 下传：气泡、工具卡里渲染的 Markdown 都能拿到外链拦截
@@ -413,6 +403,7 @@ export const ChatMessageList = memo(function ChatMessageList(
     nowMs,
     visibleIds,
     scopeKey: threadId ?? 'default',
+    isPromotedMessage,
   })
 
   // 滑到顶部自动向前补（懒加载）
@@ -521,23 +512,18 @@ export const ChatMessageList = memo(function ChatMessageList(
                       key={item.key}
                       group={item}
                       running={running}
-                      resolveMarkProposal={resolveMarkProposal}
                       pendingPermission={pendingPermission}
-                      navFlatIndex={navFlatIndex}
                       theme={theme}
-                      onDismissProposedMark={onDismissProposedMark}
-                      onAdoptMarkProposal={onAdoptMarkProposal}
-                      onMarkProposalError={onMarkProposalError}
                       onPermissionRespond={onPermissionRespond}
-                      onRecoverChapter={onRecoverChapter}
-                      onPromptSelectText={onPromptSelectText}
-                      onChapterPlanSelect={onChapterPlanSelect}
                       onEditMessage={onEditMessage}
                       threadId={threadId}
                       prompting={prompting}
                       onGenerativeSubmit={onGenerativeSubmit}
                       renderBusinessResult={renderBusinessResult}
                       renderPlanCard={renderPlanCard}
+                      renderToolOverride={renderToolOverride}
+                      renderToolFailureGuide={renderToolFailureGuide}
+                      renderMessageExtras={renderMessageExtras}
                     />
                   )
                 }
@@ -549,20 +535,15 @@ export const ChatMessageList = memo(function ChatMessageList(
                     inlinePresentSlots={inlinePresent.slotsByMessage.get(item.message.id)}
                     suppressPresentResult={inlinePresent.claimedToolIds.has(item.message.id)}
                     runStatus={runStatus}
-                    resolveMarkProposal={resolveMarkProposal}
                     pendingPermission={pendingPermission}
-                    onDismissProposedMark={onDismissProposedMark}
-                    onAdoptMarkProposal={onAdoptMarkProposal}
-                    onMarkProposalError={onMarkProposalError}
                     onPermissionRespond={(optionId) => {
                       onPermissionRespond?.(optionId)
                     }}
-                    onRecoverChapter={onRecoverChapter}
-                    onPromptSelectText={onPromptSelectText}
-                    navFlatIndex={navFlatIndex}
                     renderBusinessResult={renderBusinessResult}
                     renderPlanCard={renderPlanCard}
-                    onChapterPlanSelect={onChapterPlanSelect}
+                    renderToolOverride={renderToolOverride}
+                    renderToolFailureGuide={renderToolFailureGuide}
+                    renderMessageExtras={renderMessageExtras}
                     threadId={threadId}
                     prompting={prompting}
                     onGenerativeSubmit={onGenerativeSubmit}

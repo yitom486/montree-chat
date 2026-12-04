@@ -9,23 +9,18 @@ import { ToolStateIcon } from './tool-shell.js'
 export type ChatWorkLogItem = Extract<ChatTimelineItem, { kind: 'work-log' }>
 
 type ActivityContextProps = Pick<ComponentProps<typeof ChatMessageBubble>,
-  | 'resolveMarkProposal'
   | 'pendingPermission'
   | 'theme'
-  | 'navFlatIndex'
   | 'onPermissionRespond'
-  | 'onDismissProposedMark'
-  | 'onAdoptMarkProposal'
-  | 'onMarkProposalError'
-  | 'onRecoverChapter'
-  | 'onPromptSelectText'
-  | 'onChapterPlanSelect'
   | 'onEditMessage'
   | 'threadId'
   | 'prompting'
   | 'onGenerativeSubmit'
   | 'renderBusinessResult'
   | 'renderPlanCard'
+  | 'renderToolOverride'
+  | 'renderToolFailureGuide'
+  | 'renderMessageExtras'
 >
 
 export interface ChatActivityGroupProps extends ActivityContextProps {
@@ -63,9 +58,7 @@ function WorkLogToolRow({ message, ...context }: { message: ChatMessage } & Acti
         detailsOnly
         pending={context.pendingPermission}
         onRespond={context.onPermissionRespond}
-        onRecoverChapter={context.onRecoverChapter}
-        onPromptSelectText={context.onPromptSelectText}
-        navFlatIndex={context.navFlatIndex}
+        renderFailureGuide={context.renderToolFailureGuide}
         businessResultSlot={context.renderBusinessResult?.(message, {
           threadId: context.threadId,
           prompting: context.prompting,

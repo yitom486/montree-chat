@@ -10,7 +10,6 @@ import type { ChatMessage as AcpChatMessage } from '@yitom/chat-core'
 describe('ChatMessageBubble', () => {
   let container: HTMLDivElement
   let root: Root
-  const resolveMarkProposal = vi.fn()
 
   beforeEach(() => {
     container = document.createElement('div')
@@ -37,7 +36,7 @@ describe('ChatMessageBubble', () => {
     // 正文走懒加载分块：先预热模块，再等待落定后断言（生产首屏不受影响）
     await import('@yitom/chat-ui/lazy')
     await act(async () => {
-      root.render(createElement(ChatMessageBubble, { message: msg, resolveMarkProposal, pendingPermission: null }))
+      root.render(createElement(ChatMessageBubble, { message: msg, pendingPermission: null }))
     })
     // 内层 streamdown 分块体积大：动态 import 落定需若干事件循环，轮询等待（只补等待，内容断言不变）
     await vi.waitFor(
@@ -63,12 +62,12 @@ describe('ChatMessageBubble', () => {
       streaming: true,
     }
     act(() => {
-      root.render(createElement(ChatMessageBubble, { message: streaming, resolveMarkProposal, pendingPermission: null }))
+      root.render(createElement(ChatMessageBubble, { message: streaming, pendingPermission: null }))
     })
     expect(container.querySelector('.agent-beam-ring-emerald')).not.toBeNull()
     const done: AcpChatMessage = { ...streaming, id: 'beam-2', streaming: false }
     act(() => {
-      root.render(createElement(ChatMessageBubble, { message: done, resolveMarkProposal, pendingPermission: null }))
+      root.render(createElement(ChatMessageBubble, { message: done, pendingPermission: null }))
     })
     expect(container.querySelector('.agent-beam-ring-emerald')).toBeNull()
     // 旧扫光条已删除，不再有脱节横线
@@ -87,7 +86,7 @@ describe('ChatMessageBubble', () => {
     }
 
     act(() => {
-      root.render(createElement(ChatMessageBubble, { message: msg, resolveMarkProposal, pendingPermission: null }))
+      root.render(createElement(ChatMessageBubble, { message: msg, pendingPermission: null }))
     })
 
     expect(container.textContent).toContain('看这两份材料')
@@ -104,44 +103,32 @@ describe('ChatMessageBubble', () => {
     }
 
     act(() => {
-      root.render(createElement(ChatMessageBubble, { message: msg, resolveMarkProposal, pendingPermission: null }))
+      root.render(createElement(ChatMessageBubble, { message: msg, pendingPermission: null }))
     })
 
     expect(container.textContent).toContain('思考')
     expect(container.textContent).toContain('分析当前协议版本握手条件')
   })
 
-  it('renders protocol flow steps and jump buttons', () => {
+  it('renders custom message extras via renderMessageExtras slot', () => {
     const msg: AcpChatMessage = {
-      id: 'msg-steps-1',
+      id: 'msg-extras-1',
       role: 'agent',
       text: 'ACP 协议生命周期流转解析：',
       createdAt: Date.now(),
-      steps: [
-        {
-          num: 1,
-          title: '握手初始化',
-          desc: 'Client 发送 initialize 请求',
-          anchorId: 'handshake-init',
-        },
-        {
-          num: 2,
-          title: '能力协商',
-          desc: '双方确认 fs/terminal/mcp 支持',
-          anchorId: 'capabilities-ack',
-        },
-      ],
     }
 
     act(() => {
-      root.render(createElement(ChatMessageBubble, { message: msg, resolveMarkProposal, pendingPermission: null }))
+      root.render(
+        createElement(ChatMessageBubble, {
+          message: msg,
+          pendingPermission: null,
+          renderMessageExtras: (m) => createElement('div', { 'data-testid': 'custom-extra' }, `extra:${m.id}`),
+        }),
+      )
     })
 
-    expect(container.textContent).toContain('交互经纬流转')
-    expect(container.textContent).toContain('握手初始化')
-    expect(container.textContent).toContain('Client 发送 initialize 请求')
-    expect(container.textContent).toContain('能力协商')
-    expect(container.textContent).toContain('对应章句')
+    expect(container.querySelector('[data-testid="custom-extra"]')?.textContent).toBe('extra:msg-extras-1')
   })
 
   it('用户消息可复制正文、无回调时不渲染编辑', async () => {
@@ -157,7 +144,7 @@ describe('ChatMessageBubble', () => {
       value: { writeText: (text: string) => { written.push(text); return Promise.resolve() } },
     })
     act(() => {
-      root.render(createElement(ChatMessageBubble, { message: msg, resolveMarkProposal, pendingPermission: null }))
+      root.render(createElement(ChatMessageBubble, { message: msg, pendingPermission: null }))
     })
     const copy = container.querySelector('button[aria-label="复制正文"]') as HTMLElement
     expect(copy).not.toBeNull()
@@ -177,7 +164,7 @@ describe('ChatMessageBubble', () => {
       createdAt: Date.now(),
     }
     act(() => {
-      root.render(createElement(ChatMessageBubble, { message: msg, resolveMarkProposal, pendingPermission: null, onEditMessage }))
+      root.render(createElement(ChatMessageBubble, { message: msg, pendingPermission: null, onEditMessage }))
     })
     const edit = container.querySelector('button[aria-label="编辑后继续"]') as HTMLElement
     expect(edit).not.toBeNull()
@@ -201,7 +188,7 @@ describe('ChatMessageBubble', () => {
       value: { writeText: (text: string) => { written.push(text); return Promise.resolve() } },
     })
     act(() => {
-      root.render(createElement(ChatMessageBubble, { message: msg, resolveMarkProposal, pendingPermission: null }))
+      root.render(createElement(ChatMessageBubble, { message: msg, pendingPermission: null }))
     })
     const copy = container.querySelector('button[aria-label="复制回答原文"]') as HTMLElement
     expect(copy).not.toBeNull()

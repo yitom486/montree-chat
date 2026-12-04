@@ -85,7 +85,6 @@ export function ExampleChat() {
         onScrollSnapshot={(id, snapshot) => {
           setScrollByThread(previous => ({ ...previous, [id]: snapshot }))
         }}
-        resolveMarkProposal={() => { /* 本示例没有批注提议；接入该功能时替换为真实更新 */ }}
         emptyState={<p>开始新对话</p>}
       />
     </div>
@@ -140,7 +139,6 @@ export function ChatPanelShell({ connected, messages, threadId, draft, setDraft,
         threadId={threadId}
         messages={messages}
         prompting={busy}
-        resolveMarkProposal={() => {}}
         emptyState={<ChatEmptyState title="开始新对话" description="描述你的问题，或直接提问。" />}
       />
       <ChatComposer

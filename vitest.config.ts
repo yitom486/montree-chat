@@ -13,8 +13,6 @@ export default defineConfig({
       { find: '@yitom/contracts/types', replacement: `${src('contracts/src/types')}` },
       { find: '@yitom/chat-ui/lazy', replacement: `${src('chat-ui/src/ui/chat-markdown.lazy.tsx')}` },
       { find: /^@yitom\/contracts$/, replacement: `${src('contracts/src/index.ts')}` },
-      { find: /^@yitom\/reader-core$/, replacement: `${src('reader-core/src/index.ts')}` },
-      { find: /^@yitom\/annotations$/, replacement: `${src('annotations/src/index.ts')}` },
       { find: /^@yitom\/chat-core$/, replacement: `${src('chat-core/src/index.ts')}` },
       { find: /^@yitom\/chat-ui$/, replacement: `${src('chat-ui/src/index.ts')}` },
       { find: /^@yitom\/chat-session$/, replacement: `${src('chat-session/src/index.ts')}` },

@@ -15,9 +15,6 @@
   "references": [
     {
       "path": "../contracts/tsconfig.build.json"
-    },
-    {
-      "path": "../annotations/tsconfig.build.json"
     }
   ],
   "exclude": [

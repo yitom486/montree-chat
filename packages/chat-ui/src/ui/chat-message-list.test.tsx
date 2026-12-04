@@ -62,7 +62,6 @@ describe('ChatMessageList 通用列表', () => {
         createElement(ChatMessageList, {
           messages: props.messages ?? makeMessages(12),
           threadId: props.threadId ?? 't1',
-          resolveMarkProposal: () => {},
           initialScroll: props.initialScroll,
           onScrollSnapshot: props.onScrollSnapshot,
           emptyState: props.emptyState,
@@ -160,7 +159,6 @@ describe('ChatMessageList 通用列表', () => {
           createElement(ChatMessageList, {
             messages: makeMessages(3),
             threadId: 'strict',
-            resolveMarkProposal: () => {},
             onScrollSnapshot: (id, snap) => { seen.push([id, snap]) },
           }),
         ),
@@ -182,7 +180,6 @@ describe('ChatMessageList 通用列表', () => {
         createElement(ChatMessageList, {
           messages: makeMessages(2),
           threadId: 't1',
-          resolveMarkProposal: () => {},
           onContextMenu,
         }),
       )
@@ -218,7 +215,6 @@ describe('ChatMessageList 通用列表', () => {
           createElement(ChatMessageList, {
             messages: msgs,
             threadId: 't1',
-            resolveMarkProposal: () => {},
             initialScroll: frozen,
             ref: listRef,
           }),
