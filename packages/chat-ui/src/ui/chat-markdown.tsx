@@ -1,7 +1,7 @@
 import { createContext, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type JSX, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { Children, isValidElement } from 'react'
 import { ChatUiProvider, useChatUiContext } from './chat-ui-context.js'
-import { Block, Streamdown, defaultComponents, defaultRehypePlugins, useIsCodeFenceIncomplete, type BlockProps } from 'streamdown'
+import { Block, Streamdown, defaultComponents, defaultRehypePlugins, useIsCodeFenceIncomplete, type BlockProps, type MermaidErrorComponentProps, type PluginConfig } from 'streamdown'
 import { code } from '@streamdown/code'
 import { createMermaidPlugin } from '@streamdown/mermaid'
 // 注：`streamdown/styles.css` 不在此引入（库不带 CSS 副作用），由消费方入口引入一次。
@@ -11,9 +11,9 @@ import remarkBreaks from 'remark-breaks'
 import remarkGfm from 'remark-gfm'
 import rehypeRaw from 'rehype-raw'
 import rehypeSanitize from 'rehype-sanitize'
-import { normalizeLatexDelimiters, normalizeRawSvgDataUriImages } from './md-normalize.js'
+import { createIncrementalMarkdownNormalizer, normalizeLatexDelimiters, normalizeRawSvgDataUriImages } from './md-normalize.js'
 import { animationPresetForFps, useDisplayFps } from './stream-animation.js'
-import { ChevronUp } from 'lucide-react'
+import { ChevronUp, Loader2, RefreshCw } from 'lucide-react'
 import { sanitizeAgentUrl } from '@yitom/chat-core'
 import {
   ALERT_TAG,
@@ -76,7 +76,24 @@ export function resolveMermaidTheme(appTheme: ChatMarkdownTheme): 'default' | 'n
   if (appTheme === 'sepia') return 'neutral'
   return 'default'
 }
-const STREAMDOWN_PLUGINS = { math: mathPlugin, cjk, code, mermaid: mermaidPlugin }
+const STREAMDOWN_PLUGIN_CACHE = new Map<number, PluginConfig>()
+function resolveStreamdownPlugins(source: string): PluginConfig {
+  const hasCode = source.includes('```') || source.includes('~~~')
+  const hasMath = source.includes('$')
+  const hasMermaid = hasCode && source.includes('mermaid')
+  const mask = (hasCode ? 1 : 0) | (hasMath ? 2 : 0) | (hasMermaid ? 4 : 0)
+  let cached = STREAMDOWN_PLUGIN_CACHE.get(mask)
+  if (!cached) {
+    cached = {
+      cjk,
+      ...(hasCode ? { code } : {}),
+      ...(hasMath ? { math: mathPlugin } : {}),
+      ...(hasMermaid ? { mermaid: mermaidPlugin } : {}),
+    }
+    STREAMDOWN_PLUGIN_CACHE.set(mask, cached)
+  }
+  return cached
+}
 const STREAMDOWN_REMARK_PLUGINS = [remarkGfm, remarkBreaks, remarkAgentAlert]
 // 允许透传的原生标签：自研 alert 之外，只放行 inert 展示标签——
 // details/summary（原生折叠，无 JS 参与；open 为惰性布尔属性）、kbd（按键帽）。
@@ -84,13 +101,50 @@ const STREAMDOWN_REMARK_PLUGINS = [remarkGfm, remarkBreaks, remarkAgentAlert]
 const STREAMDOWN_ALLOWED_TAGS = { [ALERT_TAG]: [], details: ['open'], summary: [], kbd: [] }
 const STREAMDOWN_URL_TRANSFORM = (url: string, key?: string) => sanitizeAgentUrl(url, key ?? '')
 
+function MermaidStreamingPlaceholder() {
+  return (
+    <div
+      role="status"
+      className="my-2 flex min-h-11 items-center gap-2 rounded-lg border border-border/60 bg-muted/35 px-3 py-2 text-xs text-muted-foreground"
+    >
+      <Loader2 className="size-3.5 shrink-0 animate-spin text-primary motion-reduce:animate-none" />
+      <span>图表生成中…</span>
+    </div>
+  )
+}
+
+function MermaidErrorFallback({ error, chart, retry }: MermaidErrorComponentProps) {
+  const streaming = useContext(StreamingFlag)
+  if (streaming) return <MermaidStreamingPlaceholder />
+  return (
+    <div className="my-2 space-y-2 rounded-lg border border-amber-500/30 bg-amber-500/8 p-3 text-xs">
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-medium text-amber-700 dark:text-amber-300">
+          Mermaid 语法未能解析（已保留源码）：{error}
+        </span>
+        <button
+          type="button"
+          onClick={retry}
+          className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-border/60 bg-background px-2 text-[11px] text-foreground hover:bg-muted"
+        >
+          <RefreshCw className="size-3" />
+          重试
+        </button>
+      </div>
+      <pre className="max-h-48 overflow-auto rounded bg-background/70 p-2 font-mono text-[11px] text-foreground/90">
+        {chart}
+      </pre>
+    </div>
+  )
+}
+
 /** The upstream diagram renderer eagerly tries partial syntax; defer only unfinished diagrams. */
 function StreamingCode(props: React.ComponentProps<NonNullable<typeof defaultComponents.code>>) {
   const incomplete = useIsCodeFenceIncomplete()
   const streaming = useContext(StreamingFlag)
   const Code = defaultComponents.code!
   if (streaming && incomplete && props.className === 'language-mermaid') {
-    return <div role="status" className="my-2 min-h-11 text-xs text-muted-foreground">图表生成中…</div>
+    return <MermaidStreamingPlaceholder />
   }
   return <Code {...props} className={props.className ?? ('data-block' in props ? 'language-text' : undefined)} />
 }
@@ -316,6 +370,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({ text, streaming, classN
   const rootRef = useRef<HTMLDivElement>(null)
   const mermaidProp = useMemo(() => ({
     config: { ...STREAMDOWN_MERMAID_BASE, theme: resolveMermaidTheme(theme) },
+    errorComponent: MermaidErrorFallback,
   }) as NonNullable<React.ComponentProps<typeof Streamdown>['mermaid']>, [theme])
   // 动画预设动态化：rAF 微采样实测刷新率后选档（高刷收紧/低端放宽/缺省默认档）。
   // reduced-motion 不在这里关动画——冻结语义由 CSS 负责（时长压 0，元素保留），
@@ -334,14 +389,16 @@ export const ChatMarkdown = memo(function ChatMarkdown({ text, streaming, classN
     defaultRehypePlugins.harden,
     rehypeMarkSubSup,
   ] as NonNullable<React.ComponentProps<typeof Streamdown>['rehypePlugins']>, [anchorPrefix])
-  const source = useMemo(() => {
+  const normalizeRef = useRef<((raw: string) => string) | null>(null)
+  if (!normalizeRef.current) {
     // 顺序：SVG 规范化 → 货币 $ 转义（只看原文手写 $）→ LaTeX 定界符规范
-    // （`\(2+2\)`→`$2+2$`，不受转义影响）。流式未闭合公式不补全。
-    // 预处理仍是整文一次（纯字符扫描，相对解析可忽略）；解析交给 Streamdown 内置分块。
-    return normalizeLatexDelimiters(
-      escapeCurrencyDollars(normalizeRawSvgDataUriImages(text)),
+    // （`\(2+2\)`→`$2+2$`，不受转义影响）。流式增量按顶层空行缓存已完成段落。
+    normalizeRef.current = createIncrementalMarkdownNormalizer((segment) =>
+      normalizeLatexDelimiters(escapeCurrencyDollars(normalizeRawSvgDataUriImages(segment))),
     )
-  }, [text])
+  }
+  const source = useMemo(() => normalizeRef.current!(text), [text])
+  const activePlugins = useMemo(() => resolveStreamdownPlugins(source), [source])
   // Streamdown 分块解析：跨块标题链接在 DOM 提交后绑定首个同名标题，
   // 仅修正锚点属性，不重新灌入正文或重建代码/图表。
   useLayoutEffect(() => {
@@ -390,7 +447,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({ text, streaming, classN
         translations={STREAMDOWN_TRANSLATIONS}
         codeBlockMaxHeight={360}
         mermaid={mermaidProp}
-        plugins={STREAMDOWN_PLUGINS}
+        plugins={activePlugins}
         remarkPlugins={STREAMDOWN_REMARK_PLUGINS}
         rehypePlugins={rehypePlugins}
         allowedTags={STREAMDOWN_ALLOWED_TAGS}

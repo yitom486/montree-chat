@@ -14,24 +14,14 @@
         "vitest": "^4.1.11",
       },
     },
-    "packages/annotations": {
-      "name": "@yitom/annotations",
-      "version": "0.1.26",
-      "dependencies": {
-        "@yitom/contracts": "^0.1.0",
-        "@yitom/reader-core": "^0.1.0",
-      },
-    },
     "packages/chat": {
       "name": "@yitom/chat",
-      "version": "0.1.26",
+      "version": "0.2.0",
       "dependencies": {
-        "@yitom/annotations": "^0.1.26",
-        "@yitom/chat-core": "^0.1.26",
-        "@yitom/chat-session": "^0.1.26",
-        "@yitom/chat-ui": "^0.1.26",
-        "@yitom/contracts": "^0.1.26",
-        "@yitom/reader-core": "^0.1.26",
+        "@yitom/chat-core": "^0.2.0",
+        "@yitom/chat-session": "^0.2.0",
+        "@yitom/chat-ui": "^0.2.0",
+        "@yitom/contracts": "^0.2.0",
       },
       "peerDependencies": {
         "react": "^19.2.0",
@@ -44,23 +34,21 @@
     },
     "packages/chat-core": {
       "name": "@yitom/chat-core",
-      "version": "0.1.26",
+      "version": "0.2.0",
       "dependencies": {
-        "@yitom/annotations": "^0.1.0",
-        "@yitom/contracts": "^0.1.0",
+        "@yitom/contracts": "^0.2.0",
         "hast-util-sanitize": "^5.0.2",
         "remark-github-blockquote-alert": "^2.1.0",
       },
     },
     "packages/chat-session": {
       "name": "@yitom/chat-session",
-      "version": "0.1.26",
+      "version": "0.2.0",
       "dependencies": {
         "@agentclientprotocol/sdk": "^1.9.0",
-        "@yitom/annotations": "^0.1.0",
-        "@yitom/chat-core": "^0.1.0",
-        "@yitom/chat-ui": "^0.1.0",
-        "@yitom/contracts": "^0.1.0",
+        "@yitom/chat-core": "^0.2.0",
+        "@yitom/chat-ui": "^0.2.0",
+        "@yitom/contracts": "^0.2.0",
       },
       "peerDependencies": {
         "react": "^19.2.8",
@@ -69,7 +57,7 @@
     },
     "packages/chat-ui": {
       "name": "@yitom/chat-ui",
-      "version": "0.1.26",
+      "version": "0.2.0",
       "dependencies": {
         "@assistant-ui/react": "^0.15.27",
         "@base-ui-components/react": "^1.0.0-rc.0",
@@ -77,9 +65,8 @@
         "@streamdown/code": "2.0.0",
         "@streamdown/math": "^1.0.3",
         "@streamdown/mermaid": "1.0.3",
-        "@yitom/annotations": "^0.1.0",
-        "@yitom/chat-core": "^0.1.0",
-        "@yitom/contracts": "^0.1.0",
+        "@yitom/chat-core": "^0.2.0",
+        "@yitom/contracts": "^0.2.0",
         "class-variance-authority": "^0.7.1",
         "clsx": "^2.1.1",
         "katex": "^0.16.47",
@@ -99,15 +86,7 @@
     },
     "packages/contracts": {
       "name": "@yitom/contracts",
-      "version": "0.1.26",
-    },
-    "packages/reader-core": {
-      "name": "@yitom/reader-core",
-      "version": "0.1.26",
-      "dependencies": {
-        "@yitom/contracts": "^0.1.0",
-        "pdfjs-dist": "^6.2.108",
-      },
+      "version": "0.2.0",
     },
   },
   "packages": {
@@ -148,30 +127,6 @@
     "@jridgewell/sourcemap-codec": ["@jridgewell/sourcemap-codec@1.6.0", "", {}, "sha512-T7jf+5zgsZHwNJ4lvQ7/aezbyk0nNX+zJVWpmHA7VYsEx7a7qr5Rg5IbtJFqkgze5Y2sruq1RUY8Q837Od7iFw=="],
 
     "@mermaid-js/parser": ["@mermaid-js/parser@1.2.1", "", { "dependencies": { "@chevrotain/types": "~11.1.2" } }, "sha512-n12NohV3mrUyUL2o93IgG/ifeW9FTyeJn3zDxkhwa8MJ9Fxg3HQMlA3RiGmD/3UnJvheztkjjQAjA2T4LmUcpw=="],
-
-    "@napi-rs/canvas": ["@napi-rs/canvas@1.0.11", "", { "optionalDependencies": { "@napi-rs/canvas-android-arm64": "1.0.11", "@napi-rs/canvas-darwin-arm64": "1.0.11", "@napi-rs/canvas-darwin-x64": "1.0.11", "@napi-rs/canvas-linux-arm-gnueabihf": "1.0.11", "@napi-rs/canvas-linux-arm64-gnu": "1.0.11", "@napi-rs/canvas-linux-arm64-musl": "1.0.11", "@napi-rs/canvas-linux-riscv64-gnu": "1.0.11", "@napi-rs/canvas-linux-x64-gnu": "1.0.11", "@napi-rs/canvas-linux-x64-musl": "1.0.11", "@napi-rs/canvas-win32-arm64-msvc": "1.0.11", "@napi-rs/canvas-win32-x64-msvc": "1.0.11" } }, "sha512-vt5tog1cr+QKadIddGe+3LrcX0EmjEd0izF717Uwf92mBmgYfq2XRmL2r4bZU40spB69exxhrBn9I91HYEr/7w=="],
-
-    "@napi-rs/canvas-android-arm64": ["@napi-rs/canvas-android-arm64@1.0.11", "", { "os": "android", "cpu": "arm64" }, "sha512-dtJS4FQEfH9OwSYLtMrEnj7T8DzBbJc/97LI/OkiWOYpW/iW5t6R/gcxVrUXS8l45gCVpwMufgucRe/pe0ISqA=="],
-
-    "@napi-rs/canvas-darwin-arm64": ["@napi-rs/canvas-darwin-arm64@1.0.11", "", { "os": "darwin", "cpu": "arm64" }, "sha512-J/JylWoJTG8OQqZaiqly4IODyAxNofUlZo0wtSBJtHk6AdymbdIkPynAM1JvQaZpPaG5h+msk9QuK8y4i1ooqw=="],
-
-    "@napi-rs/canvas-darwin-x64": ["@napi-rs/canvas-darwin-x64@1.0.11", "", { "os": "darwin", "cpu": "x64" }, "sha512-nlecCk3xy06eAGC7krZtzNDm9UNTHKuHQYK8ZYegdjzgSL8anGt/eLJZm86OWaNgZkwQwvDqfSmG8Nqe6MPZNQ=="],
-
-    "@napi-rs/canvas-linux-arm-gnueabihf": ["@napi-rs/canvas-linux-arm-gnueabihf@1.0.11", "", { "os": "linux", "cpu": "arm" }, "sha512-DKImmG+sTPolE0kGPsYPBxTtOjb3INALp32O2lW2CfSr0bAzSEKKuu+GrQbtilClyoPOahUErS3OrznFDraoWA=="],
-
-    "@napi-rs/canvas-linux-arm64-gnu": ["@napi-rs/canvas-linux-arm64-gnu@1.0.11", "", { "os": "linux", "cpu": "arm64" }, "sha512-55sykACGENj5j1rhj+81AO8JbR9HYgGjRZ7/H+pNr4VE1DvINKYNMTcutk8ZmWxk276jAQvUKJ3+Kdj9GXU3lQ=="],
-
-    "@napi-rs/canvas-linux-arm64-musl": ["@napi-rs/canvas-linux-arm64-musl@1.0.11", "", { "os": "linux", "cpu": "arm64" }, "sha512-6Jz6jys17yXydO+WdJgu7JhoB4K7/w9sWHByzzTmLjQghUx3TDMWvLv+UcCdnWhg4oprET67EMymnrETdeGNAg=="],
-
-    "@napi-rs/canvas-linux-riscv64-gnu": ["@napi-rs/canvas-linux-riscv64-gnu@1.0.11", "", { "os": "linux", "cpu": "none" }, "sha512-lf2XeEebWiUYVOVEjLXxF7dfXrBBSEOBn9AqBh39VYXrPt5cDqI+1t58IFSjn8npqkg5jIOs8TQbjKABbFW1gQ=="],
-
-    "@napi-rs/canvas-linux-x64-gnu": ["@napi-rs/canvas-linux-x64-gnu@1.0.11", "", { "os": "linux", "cpu": "x64" }, "sha512-iDapw7nFSE5tsmQxcH2+KotJhyfVPmHd6vUOQN/Em+8WNbkZJwJ/rDowlJMFnMl0SYSDSfgKCNUGi6Sn5++Smg=="],
-
-    "@napi-rs/canvas-linux-x64-musl": ["@napi-rs/canvas-linux-x64-musl@1.0.11", "", { "os": "linux", "cpu": "x64" }, "sha512-26q26AyITo3CGZX4HWFIMgBMA1lu3YN07gxzBm4tW6Hglq/OVyTP50kDrmWuKybCX6dh3m8Ly+c7YhI+sqCgCQ=="],
-
-    "@napi-rs/canvas-win32-arm64-msvc": ["@napi-rs/canvas-win32-arm64-msvc@1.0.11", "", { "os": "win32", "cpu": "arm64" }, "sha512-cUO96IdsfvIj2S+2PNcDSkTcLhjPj8pIOEWRV1Kj70MOP4wnE9zSk7N4C1EKHlFGRcgdR5AkbnBZj0dfHK9nbQ=="],
-
-    "@napi-rs/canvas-win32-x64-msvc": ["@napi-rs/canvas-win32-x64-msvc@1.0.11", "", { "os": "win32", "cpu": "x64" }, "sha512-DFYp/ZQRdKunI/LPc0UkRXG1vlNjJKOJf8O8Ctb8+wm2Nt2ELg9Eamc31D2VoakkfGo8L+z0Iejz6WtFbQwyGw=="],
 
     "@oxc-project/types": ["@oxc-project/types@0.154.0", "", {}, "sha512-KYOUGQFlLWR+s4QMV2Q9ko38TZm7EdO87Qm7rvZLqk/webse/cDjtyxKhg/47l0byCbs/k46LT8qc4PKjAikzA=="],
 
@@ -469,8 +424,6 @@
 
     "@vitest/utils": ["@vitest/utils@4.1.12", "", { "dependencies": { "@vitest/pretty-format": "4.1.12", "convert-source-map": "^2.0.0", "tinyrainbow": "^3.1.0" } }, "sha512-Q3awXrwOfEV+qc3WmO5ONyE0yO7Q1gQ9/oyHxGLZ/pl7N3NO/ZztqQwKLuwMkV+CA1JYSIeO3gkHnRDIo4AVaA=="],
 
-    "@yitom/annotations": ["@yitom/annotations@workspace:packages/annotations"],
-
     "@yitom/chat": ["@yitom/chat@workspace:packages/chat"],
 
     "@yitom/chat-core": ["@yitom/chat-core@workspace:packages/chat-core"],
@@ -480,8 +433,6 @@
     "@yitom/chat-ui": ["@yitom/chat-ui@workspace:packages/chat-ui"],
 
     "@yitom/contracts": ["@yitom/contracts@workspace:packages/contracts"],
-
-    "@yitom/reader-core": ["@yitom/reader-core@workspace:packages/reader-core"],
 
     "aria-hidden": ["aria-hidden@1.2.6", "", { "dependencies": { "tslib": "^2.0.0" } }, "sha512-ik3ZgC9dY/lYVVM++OISsaYDeg1tb0VtP5uL3ouh1koGOaUMDPpbFIei4JkFimWUFPn90sbMNMXQAIVOlnYKJA=="],
 
@@ -858,8 +809,6 @@
     "path-data-parser": ["path-data-parser@0.1.0", "", {}, "sha512-NOnmBpt5Y2RWbuv0LMzsayp3lVylAHLPUTut412ZA3l+C4uw4ZVkQbjShYCQ8TCpUMdPapr4YjUqLYD6v68j+w=="],
 
     "pathe": ["pathe@2.0.3", "", {}, "sha512-WUjGcAqP1gQacoQe+OBJsFA7Ld4DyXuUIjZ5cc75cLHvJ7dtNsTugphxIADwspS+AraAUePCKrSVtPLFj/F88w=="],
-
-    "pdfjs-dist": ["pdfjs-dist@6.4.299", "", { "optionalDependencies": { "@napi-rs/canvas": "^1.0.10" } }, "sha512-AVl138zALtfaAPvADulE0PZThbYzCBS79nL4pOSL/6Sm/4AH5A21BD9VHt97OlCuzJuCpmeZtAtkinisF4Vb1g=="],
 
     "picocolors": ["picocolors@1.1.1", "", {}, "sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA=="],
 
