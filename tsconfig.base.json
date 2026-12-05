@@ -19,6 +19,7 @@
       "@yitom/chat-ui": ["./packages/chat-ui/src/index.ts"],
       "@yitom/chat-ui/lazy": ["./packages/chat-ui/src/ui/chat-markdown.lazy.tsx"],
       "@yitom/chat-ui/gen-ui": ["./packages/chat-ui/src/gen-ui.ts"],
+      "@yitom/chat-ui/open-ui": ["./packages/chat-ui/src/open-ui.tsx"],
       "@yitom/chat-session": ["./packages/chat-session/src/index.ts"],
       "@yitom/chat": ["./packages/chat/src/index.ts"],
       "@yitom/chat/*": ["./packages/chat/src/*.ts"]

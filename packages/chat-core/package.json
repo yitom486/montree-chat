@@ -1,11 +1,11 @@
 {
   "name": "@yitom/chat-core",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "type": "module",
   "sideEffects": false,
   "description": "Montree 聊天渲染纯逻辑：消息显示模型、时间线分组、工具展示映射（零 react，可被任意 UI 复用）",
   "dependencies": {
-    "@yitom/contracts": "^0.2.5",
+    "@yitom/contracts": "^0.2.6",
     "hast-util-sanitize": "^5.0.2",
     "remark-github-blockquote-alert": "^2.1.0"
   },

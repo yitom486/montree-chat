@@ -10,6 +10,7 @@
 |---|---|
 | 只渲染 Markdown | `ChatMarkdown`；轻入口用 `@yitom/chat-ui/lazy` 的 `ChatMarkdownLazy` |
 | 只使用声明式 GenUI 卡片 | 从 `@yitom/chat-ui/gen-ui` 按需导入 `GenUiCard` / `DEFAULT_GEN_UI_CATALOG`（不拉入 Streamdown / Mermaid） |
+| 渲染 OpenUI Lang 回复 | 可选入口 `@yitom/chat-ui/open-ui`，接收宿主提供的 OpenUI 组件库 |
 | 直接要一个能用的输入框 | `ChatComposer`：自增高 textarea、IME 防误触、Enter 发送、发送/停止；发送链路与工具区经 props 接入 |
 | 自备消息、输入框和请求链路 | `ChatMessageList`：受控消息列表，包含历史分页、滚动恢复、工作记录、气泡与审批展示 |
 | 自定义列表布局 | 单独组合 `ChatMessageBubble`、`ChatActivityGroup`，或用 `useChatTimeline` 自绘 |
@@ -120,6 +121,42 @@ export function ExampleChat() {
 **`ChatSettingsMenu`**：每个分组是「当前值 + 选项数组 + onChange」，组件不认任何业务概念（审批策略、思考档都由宿主定义）。选项用单选行而不是嵌套下拉——弹层已是一层浮层，再套 Select 会有焦点与层级问题；2–5 个短选项点一下即可。选择后弹层不关闭，方便连续改多项。
 
 **外链**：`ChatMessageList` 与 `ChatMarkdown` 都接受 `onLinkClick(href)`。返回 `true`（或任意非 `false`）表示宿主已处理，组件会 `preventDefault`；返回 `false` 保留默认行为。桌面宿主（Tauri / Electron）必须接管，否则点链接会在 webview 里就地导航。列表内部用 context 下传，气泡与工具卡里的 Markdown 都生效，只需在列表上传一次。
+
+### OpenUI Lang（可选）
+
+启用 OpenUI 的宿主安装 `@openuidev/react-lang` 和 `zod`，用 `createLibrary()` 注册自己的组件与动作。通过 `renderAssistantBody` 挂入聊天消息列表。
+
+```tsx
+import { ChatMessageList } from '@yitom/chat-ui'
+import { createOpenUIAssistantBody } from '@yitom/chat-ui/open-ui'
+import { library } from './openui-library.js'
+
+const renderAssistantBody = createOpenUIAssistantBody({
+  library,
+  onAction: (event, message) => handleAction(event, message.id),
+})
+
+<ChatMessageList messages={messages} threadId={threadId} renderAssistantBody={renderAssistantBody} />
+```
+
+由宿主把组件库生成的指令加到 Agent 提示词中。下面的配置启用卡片内状态联动，并对齐这个渲染入口识别的围栏格式。
+
+```ts
+const openUIInstructions = library.prompt({
+  inlineMode: true,
+  bindings: true,
+  toolCalls: false,
+  additionalRules: [
+    '需要交互卡片时，整条回复只输出一个标记为 openui-lang 的代码围栏。',
+    '每张卡片都输出含 root 的完整程序，重复生成时也提供完整程序。',
+    '普通回复继续使用 Markdown。',
+  ],
+})
+```
+
+渲染入口也识别 `openui` 围栏。流式回复可在围栏闭合前显示组件，回答完成后才启用交互。普通回复和包含其它正文的 Markdown 交给现有正文渲染器。
+
+已经持有 OpenUI Lang 的宿主可直接使用 `ChatOpenUICard`，并通过 `initialState` 与 `onStateUpdate` 自行保存表单状态。卡片内的 `@Set` 可更新本地界面，追问和自定义动作交给宿主处理。通用渲染入口接受组件库和动作回调，工具与网络调用由宿主自己的会话层负责。
 
 组合起来就是一个完整面板：
 

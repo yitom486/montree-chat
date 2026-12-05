@@ -4,6 +4,12 @@
 
 ## [未发布]
 
+## [0.2.6] - 2026-12-05
+
+- 新增可选的 `@yitom/chat-ui/open-ui` 和 `@yitom/chat/open-ui` 入口。聊天宿主可以使用自己的组件库渲染流式 OpenUI Lang 回复。
+- 卡片支持本地状态联动和宿主动作回调。普通 Markdown 沿用现有正文渲染，无效卡片显示回退内容。
+- 补充宿主生成 OpenUI 提示词的接入示例。五个 SDK 包同步发布为 0.2.6。
+
 ## [0.2.5] - 2026-12-05
 
 - **chat-ui：`GenUiCard` 支持 `bare` 与 `zoomable` 控制**：新增可选 `bare?: boolean`（无外层标题栏与卡片边框的轻量嵌入模式，且默认关闭放大弹层）与 `zoomable?: boolean`（传 `false` 可跳过 `ArtifactZoomSurface` / `createPortal`，兼容服务端 `renderToStaticMarkup` 与桌面原生窗口叠加场景）。
