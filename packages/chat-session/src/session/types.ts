@@ -38,12 +38,14 @@ export interface ChatPermissionOption {
   kind: string
 }
 
+export type ChatPermissionRequestId = string | number
+
 /**
  * 待审批单例：对齐宿主 `AcpPendingPermission`（`stores/acp/acp-types.ts:21-28`）——
  * requestId/sessionId/toolCallId/summary/options/toolCall 全字段照抄。
  */
 export interface ChatPendingPermission {
-  requestId: number
+  requestId: ChatPermissionRequestId
   sessionId?: string
   toolCallId?: string
   summary: string
@@ -82,7 +84,7 @@ export interface ChatStoragePort {
 export interface ChatTransportPort {
   sendText(threadId: string, text: string): Promise<void>
   cancel(threadId: string): Promise<void>
-  respondPermission(requestId: number, optionId: string | null): Promise<void>
+  respondPermission(requestId: ChatPermissionRequestId, optionId: string | null): Promise<void>
   /**
    * 模型配置下发（P3 可选，不改既有语义）：
    * 按线程归属解析 sessionId（active 线程在当前运行时的绑定，无归属回退 live session）

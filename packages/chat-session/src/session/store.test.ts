@@ -157,6 +157,20 @@ describe('审批单例 + requestId 守卫', () => {
     expect(store.getState().pendingPermission).toBeNull()
   })
 
+  it('supports string requestId with matching guard', () => {
+    const store = createChatSessionStore(harness())
+    store.requestPermission({
+      requestId: 'perm-abc',
+      summary: '字符串 ID 审批',
+      options: [{ optionId: 'allow', name: '允许', kind: 'allow_once' }],
+    })
+    expect(store.getState().pendingPermission?.requestId).toBe('perm-abc')
+    store.clearPermission('other')
+    expect(store.getState().pendingPermission?.requestId).toBe('perm-abc')
+    store.clearPermission('perm-abc')
+    expect(store.getState().pendingPermission).toBeNull()
+  })
+
   it('disconnected/error 清 pending，其余状态不动', () => {
     const store = createChatSessionStore(harness())
     store.requestPermission({ requestId: 7, summary: 'x', options: [] })

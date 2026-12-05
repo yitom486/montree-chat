@@ -184,8 +184,11 @@ export function GenUiCard({
   renderHeaderActions,
   onOpenInPane,
   renderMermaid,
+  bare = false,
+  zoomable,
   className,
 }: GenUiCardProps) {
+  const enableZoom = zoomable ?? !bare
   const { renderMermaid: ctxRenderMermaid } = useChatUiContext()
   const resolvedRenderMermaid = renderMermaid ?? ctxRenderMermaid
   const initialState = useMemo(() => collectInitialGenUiState(result.spec), [result.spec])
@@ -289,6 +292,46 @@ export function GenUiCard({
 
   const elementCount = Object.keys(result.spec.elements).length
 
+  const innerContent = (
+    <>
+      {submitError ? (
+        <p role="alert" className="mb-2 text-xs text-destructive">
+          {submitError}
+        </p>
+      ) : null}
+      <GenUiErrorBoundary>
+        <div className="min-w-0">
+          {renderGenUiElement(
+            result.spec.root,
+            result.spec.elements,
+            mergedCatalog,
+            runtime,
+            new Set<string>(),
+            0,
+          )}
+        </div>
+      </GenUiErrorBoundary>
+    </>
+  )
+
+  const body = enableZoom ? (
+    <ArtifactZoomSurface title={result.title}>{innerContent}</ArtifactZoomSurface>
+  ) : (
+    innerContent
+  )
+
+  if (bare) {
+    return (
+      <div
+        className={cn('@container min-w-0', className)}
+        data-testid="gen-ui-card"
+        data-present-id={result.id}
+      >
+        {body}
+      </div>
+    )
+  }
+
   return (
     <div
       className={cn('@container', resultCardClassName(className))}
@@ -328,27 +371,7 @@ export function GenUiCard({
           ) : null}
         </div>
       </div>
-      <div className="min-w-0 space-y-2 p-3">
-        <ArtifactZoomSurface title={result.title}>
-          {submitError ? (
-            <p role="alert" className="mb-2 text-xs text-destructive">
-              {submitError}
-            </p>
-          ) : null}
-          <GenUiErrorBoundary>
-            <div className="min-w-0">
-              {renderGenUiElement(
-                result.spec.root,
-                result.spec.elements,
-                mergedCatalog,
-                runtime,
-                new Set<string>(),
-                0,
-              )}
-            </div>
-          </GenUiErrorBoundary>
-        </ArtifactZoomSurface>
-      </div>
+      <div className="min-w-0 space-y-2 p-3">{body}</div>
     </div>
   )
 }

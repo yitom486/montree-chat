@@ -259,7 +259,12 @@ export function mapPermissionRequest(req: unknown): {
   toolCall: ChatFeedToolCall
 } {
   const row = asRecord(req) ?? {}
-  const requestId = typeof row.requestId === 'number' ? row.requestId : 0
+  const requestId: string | number =
+    typeof row.requestId === 'number'
+      ? row.requestId
+      : typeof row.requestId === 'string' && row.requestId.trim()
+        ? row.requestId
+        : 0
   const sessionId = asString(row.sessionId)
   const toolCallRaw = asRecord(row.toolCall)
   const toolCallId = asString(row.toolCallId) ?? toolCallIdFromPermissionCompat(toolCallRaw)

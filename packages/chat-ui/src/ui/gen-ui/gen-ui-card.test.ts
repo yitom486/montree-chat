@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PresentGenUi } from '@yitom/contracts'
 import { GenUiCard, buildGenUiSubmitPayload } from './gen-ui-card.js'
@@ -618,6 +619,46 @@ describe('GenUiCard', () => {
 
     expect(container.querySelector('[data-testid="header-slot-count"]')?.textContent).toBe('2')
     expect(snapshots[snapshots.length - 1]).toEqual({ checked: true, doubled: 2 })
+  })
+
+  it('supports zoomable={false} and bare mode without zoom portal, and renders in SSR', () => {
+    const simpleResult: PresentGenUi = {
+      schemaVersion: 1,
+      kind: 'gen-ui',
+      id: 'g-bare',
+      title: '轻量嵌入卡',
+      summary: '无弹层',
+      spec: {
+        root: 'txt',
+        elements: {
+          txt: { type: 'Text', props: { content: '正文内容' } },
+        },
+      },
+    }
+
+    act(() => {
+      root.render(createElement(GenUiCard, { result: simpleResult, zoomable: false }))
+    })
+    expect(container.querySelector('[data-testid="gen-ui-card"]')?.textContent).toContain('轻量嵌入卡')
+    expect(container.querySelector('[data-testid="gen-ui-card"]')?.textContent).toContain('正文内容')
+    expect(container.querySelector('button[title="放大查看"]')).toBeNull()
+
+    act(() => {
+      root.render(createElement(GenUiCard, { result: simpleResult, bare: true }))
+    })
+    const bareCard = container.querySelector('[data-testid="gen-ui-card"]')
+    expect(bareCard?.getAttribute('data-present-id')).toBe('g-bare')
+    expect(bareCard?.querySelector('h4')).toBeNull()
+    expect(bareCard?.textContent).toContain('正文内容')
+    expect(container.querySelector('button[title="放大查看"]')).toBeNull()
+
+    const ssrBare = renderToStaticMarkup(createElement(GenUiCard, { result: simpleResult, bare: true }))
+    expect(ssrBare).toContain('data-testid="gen-ui-card"')
+    expect(ssrBare).toContain('正文内容')
+
+    const ssrNoZoom = renderToStaticMarkup(createElement(GenUiCard, { result: simpleResult, zoomable: false }))
+    expect(ssrNoZoom).toContain('轻量嵌入卡')
+    expect(ssrNoZoom).toContain('正文内容')
   })
 })
 

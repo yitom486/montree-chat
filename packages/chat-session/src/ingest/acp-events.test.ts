@@ -233,6 +233,14 @@ describe('mapPermissionRequest 三兼容', () => {
     expect(permission.toolCallId).toBe('top')
     expect(permission.summary).toBe('exec')
   })
+  it('preserves non-empty string requestId', () => {
+    const { permission } = mapPermissionRequest({
+      requestId: 'req-1',
+      summary: '字符串审批',
+      options: [],
+    })
+    expect(permission.requestId).toBe('req-1')
+  })
 })
 
 describe('mapConnectionStatus', () => {

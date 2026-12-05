@@ -4,6 +4,12 @@
 
 ## [未发布]
 
+## [0.2.5] - 2026-12-05
+
+- **chat-ui：`GenUiCard` 支持 `bare` 与 `zoomable` 控制**：新增可选 `bare?: boolean`（无外层标题栏与卡片边框的轻量嵌入模式，且默认关闭放大弹层）与 `zoomable?: boolean`（传 `false` 可跳过 `ArtifactZoomSurface` / `createPortal`，兼容服务端 `renderToStaticMarkup` 与桌面原生窗口叠加场景）。
+- **chat-session：审批 `requestId` 兼容 `string | number`**：`ChatPendingPermission.requestId`、`ChatTransportPort.respondPermission`、`ChatSessionStore.clearPermission` 与 `mapPermissionRequest` 同步放宽为 `string | number`（完全向后兼容 `number`）。
+- 全部 `@yitom/*` 锁步升级到 0.2.5。
+
 ## [0.2.3] - 2026-12-05
 
 - **contracts & chat-ui · 新增 6 类非 BI 原生 GenUI 组件与安全行内格式**：`GEN_UI_BUILTIN_TYPES` 扩展至 25 种，新增 `Stepper`（交互式分步演进）、`Accordion`（折叠深挖）、`FlipCard`（知识翻卡）、`Diagram`（卡片内原生 Mermaid 图解，经 `ChatUiContext.renderMermaid` / `GenUiCard.renderMermaid` 注入宿主渲染器）、`Switch`（布尔开关）与 `KeyValue`（键值对照网格）；`Text` 等组件文本支持安全的行内 `**粗体**`、`*斜体*` 与 `` `行内代码` ``；精简并重塑 GenUI 工具与图解指南描述，解除图表导向限制。

@@ -52,6 +52,10 @@ export interface GenUiCardProps {
   onOpenInPane?: (result: PresentGenUi) => void
   /** 可选：Mermaid 图解渲染槽（缺省读取 ChatUiContext.renderMermaid） */
   renderMermaid?: (source: string) => ReactNode
+  /** 可选：无外层卡片头/边框的轻量嵌入模式（默认 false；为 true 时不渲染顶部标题栏与外框，且默认关闭放大弹层） */
+  bare?: boolean
+  /** 可选：是否启用「放大查看」弹层（默认 `!bare`；传 `false` 可跳过 `ArtifactZoomSurface`/`createPortal`，兼容 SSR 与原生 HWND 场景） */
+  zoomable?: boolean
   className?: string
 }
 

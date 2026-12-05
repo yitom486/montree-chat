@@ -53,7 +53,7 @@ function mockTransport() {
   return {
     sendText: vi.fn(async (_threadId: string, _text: string) => {}),
     cancel: vi.fn(async (_threadId: string) => {}),
-    respondPermission: vi.fn(async (_requestId: number, _optionId: string | null) => {}),
+    respondPermission: vi.fn(async (_requestId: string | number, _optionId: string | null) => {}),
   }
 }
 

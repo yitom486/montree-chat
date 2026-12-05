@@ -15,7 +15,7 @@ export interface AgentApprovalOption {
  * 待审批请求的最小渲染结构（宿主 `AcpPendingPermission` 天然可赋值，反向解耦）。
  */
 export interface AgentApprovalPending {
-  requestId: number
+  requestId: string | number
   sessionId?: string
   toolCallId?: string
   summary: string

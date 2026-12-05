@@ -131,7 +131,7 @@ export interface ChatSessionStore {
    */
   requestPermission(permission: ChatPendingPermission, threadId?: string): void
   /** 对齐宿主 `clearPendingPermission`（`permission-slice.ts:22-32`）：requestId 守卫，不一致不清空 */
-  clearPermission(requestId?: number): void
+  clearPermission(requestId?: string | number): void
   /**
    * 连接状态机（S1 新增，对应宿主 `setStatus` 的纯状态部分）：
    * disconnected/error 清 pending（对齐 `session-slice.ts:135-145`）。
@@ -533,7 +533,7 @@ export function createChatSessionStore(opts: CreateChatSessionStoreOptions = {})
       emit()
     },
 
-    clearPermission(requestId?: number): void {
+    clearPermission(requestId?: string | number): void {
       if (
         requestId != null &&
         state.pendingPermission &&
