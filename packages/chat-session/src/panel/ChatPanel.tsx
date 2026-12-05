@@ -5,6 +5,7 @@ import {
   ChatMessageBubble,
   ChatPanelHeader,
   useChatTimeline,
+  type AssistantBodyRenderContext,
   type ChatMarkdownTheme,
   type ChatSlashCommand,
   type GenerativeSubmitPayload,
@@ -61,6 +62,10 @@ export interface ChatPanelProps {
   renderToolFailureGuide?: (message: ChatMessage) => ReactNode
   /** 宿主可选：在助手/用户消息气泡尾部追加业务块 */
   renderMessageExtras?: (message: ChatMessage) => ReactNode
+  /** 宿主可选：覆盖助手消息正文渲染 */
+  renderAssistantBody?: (message: ChatMessage, ctx: AssistantBodyRenderContext) => ReactNode | null | undefined
+  /** 宿主可选：覆盖复制回答原文文本 */
+  getCopyText?: (message: ChatMessage) => string | null
   /** 宿主可选：将某条工具/过程消息提升为主时间线单条展示 */
   isPromotedMessage?: (msg: ChatMessage, allMessages: ChatMessage[]) => boolean
   /**
@@ -109,6 +114,8 @@ export function ChatPanel({
   renderToolOverride,
   renderToolFailureGuide,
   renderMessageExtras,
+  renderAssistantBody,
+  getCopyText,
   isPromotedMessage,
   onGenerativeSubmit,
   onEditMessage,
@@ -189,6 +196,8 @@ export function ChatPanel({
               renderToolOverride={renderToolOverride}
               renderToolFailureGuide={renderToolFailureGuide}
               renderMessageExtras={renderMessageExtras}
+              renderAssistantBody={renderAssistantBody}
+              getCopyText={getCopyText}
               onGenerativeSubmit={onGenerativeSubmit}
               onEditMessage={onEditMessage}
             />
@@ -205,6 +214,8 @@ export function ChatPanel({
                 renderToolOverride={renderToolOverride}
                 renderToolFailureGuide={renderToolFailureGuide}
                 renderMessageExtras={renderMessageExtras}
+                renderAssistantBody={renderAssistantBody}
+                getCopyText={getCopyText}
                 onGenerativeSubmit={onGenerativeSubmit}
                 onEditMessage={onEditMessage}
               />

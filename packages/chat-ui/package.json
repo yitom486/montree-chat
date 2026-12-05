@@ -1,13 +1,16 @@
 {
   "name": "@yitom/chat-ui",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "type": "module",
+  "sideEffects": [
+    "*.css"
+  ],
   "description": "Montree 聊天渲染 UI：无头 hooks + 默认样式组件（ACP/传输零耦合，交互经回调回宿主）",
   "dependencies": {
     "@assistant-ui/react": "^0.15.27",
     "@base-ui-components/react": "^1.0.0-rc.0",
-    "@yitom/chat-core": "^0.2.1",
-    "@yitom/contracts": "^0.2.1",
+    "@yitom/chat-core": "^0.2.2",
+    "@yitom/contracts": "^0.2.2",
     "@streamdown/cjk": "^1.0.4",
     "@streamdown/code": "2.0.0",
     "@streamdown/math": "^1.0.3",
@@ -36,6 +39,10 @@
     "./lazy": {
       "types": "./dist/ui/chat-markdown.lazy.d.ts",
       "default": "./dist/ui/chat-markdown.lazy.js"
+    },
+    "./gen-ui": {
+      "types": "./dist/gen-ui.d.ts",
+      "default": "./dist/gen-ui.js"
     },
     "./styles.css": "./dist/styles.css",
     "./package.json": "./package.json"

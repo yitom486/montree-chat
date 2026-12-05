@@ -1,6 +1,11 @@
 import { createContext, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type JSX, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { Children, isValidElement } from 'react'
-import { ChatUiProvider, useChatUiContext } from './chat-ui-context.js'
+import {
+  ChatUiProvider,
+  useChatUiContext,
+  type ChatMarkdownComponents,
+  type ChatMarkdownControls,
+} from './chat-ui-context.js'
 import { Block, Streamdown, defaultComponents, defaultRehypePlugins, useIsCodeFenceIncomplete, type BlockProps, type MermaidErrorComponentProps, type PluginConfig } from 'streamdown'
 import { code } from '@streamdown/code'
 import { createMermaidPlugin } from '@streamdown/mermaid'
@@ -182,10 +187,14 @@ interface SemanticProps {
 }
 
 function AgentLink({ href, children, ...semantic }: SemanticProps & { href?: string }) {
-  const safe = sanitizeAgentUrl(href ?? '')
-  const { onLinkClick } = useChatUiContext()
+  const { onLinkClick, urlTransform } = useChatUiContext()
+  const safe = (urlTransform ?? sanitizeAgentUrl)(href ?? '', 'href')
   const handleClick = (event: ReactMouseEvent<HTMLAnchorElement>) => {
-    if (safe?.startsWith('#')) {
+    if (!safe) {
+      event.preventDefault()
+      return
+    }
+    if (safe.startsWith('#')) {
       event.preventDefault()
       const id = event.currentTarget.getAttribute('href') ?? safe
       const target = document.getElementById(id.slice(1))
@@ -207,7 +216,7 @@ function AgentLink({ href, children, ...semantic }: SemanticProps & { href?: str
       aria-label={semantic['aria-label']}
       aria-labelledby={semantic['aria-labelledby']}
       aria-describedby={semantic['aria-describedby']}
-      href={safe}
+      href={safe || undefined}
       onClick={handleClick}
     >
       {children}
@@ -216,7 +225,9 @@ function AgentLink({ href, children, ...semantic }: SemanticProps & { href?: str
 }
 
 function AgentImage({ src, alt }: { src?: string; alt?: string }) {
-  return <img src={sanitizeAgentUrl(src ?? '', 'src')} alt={alt ?? ''} loading="lazy" />
+  const { urlTransform } = useChatUiContext()
+  const safeSrc = (urlTransform ?? sanitizeAgentUrl)(src ?? '', 'src')
+  return <img src={safeSrc || undefined} alt={alt ?? ''} loading="lazy" />
 }
 
 function AgentCheckbox({ checked }: { checked?: boolean }) {
@@ -312,6 +323,17 @@ function plain(tag: keyof JSX.IntrinsicElements) {
   return Plain
 }
 
+function plainText(tag: 'p' | 'li' | 'td' | 'th') {
+  const PlainText = ({ children, id, className, ...semantic }: SemanticProps) => {
+    const { transformMarkdownChildren } = useChatUiContext()
+    const Tag = tag
+    const content = transformMarkdownChildren ? transformMarkdownChildren(children) : children
+    return <Tag id={id} className={className} data-agent-heading={semantic['data-agent-heading']} aria-label={semantic['aria-label']} aria-labelledby={semantic['aria-labelledby']} aria-describedby={semantic['aria-describedby']}>{content}</Tag>
+  }
+  PlainText.displayName = `AgentPlainText(${tag})`
+  return PlainText
+}
+
 const agentComponents = {
   code: StreamingCode,
   a: AgentLink,
@@ -331,17 +353,17 @@ const agentComponents = {
   hr: plain('hr'),
   img: AgentImage,
   input: AgentCheckbox,
-  li: plain('li'),
+  li: plainText('li'),
   ol: plain('ol'),
-  p: plain('p'),
+  p: plainText('p'),
   section: plain('section'),
   sup: plain('sup'),
   // 注意：不得覆盖 pre——默认 pre 负责透传 data-block
   strong: plain('strong'),
   table: AgentTable,
   tbody: plain('tbody'),
-  td: plain('td'),
-  th: plain('th'),
+  td: plainText('td'),
+  th: plainText('th'),
   thead: plain('thead'),
   tr: plain('tr'),
   ul: plain('ul'),
@@ -360,12 +382,64 @@ export interface ChatMarkdownProps {
    * 经 `ChatMessageList` 使用时可只在列表上传一次（内部用 context 下传）。
    */
   onLinkClick?: (href: string) => boolean | void
+  /** 自定义 URL 策略（覆盖默认 `sanitizeAgentUrl`） */
+  urlTransform?: (url: string, key?: string) => string
+  /** 转换正文元素（`p`/`li`/`td`/`th`）内子节点，如时间戳引用增强 */
+  transformChildren?: (children: ReactNode) => ReactNode
+  /** 叠加或覆盖 Markdown 标签渲染组件 */
+  components?: ChatMarkdownComponents
+  /** Streamdown 控件配置 */
+  controls?: ChatMarkdownControls
 }
 
-export const ChatMarkdown = memo(function ChatMarkdown({ text, streaming, className, theme = 'light', onLinkClick }: ChatMarkdownProps) {
-  // 未传 onLinkClick 时继承外层（如 ChatMessageList）提供的宿主能力，不能用空值把外层覆盖掉
+export const ChatMarkdown = memo(function ChatMarkdown({
+  text,
+  streaming,
+  className,
+  theme = 'light',
+  onLinkClick,
+  urlTransform,
+  transformChildren,
+  components,
+  controls,
+}: ChatMarkdownProps) {
+  // 未传时继承外层（如 ChatMessageList）提供的宿主能力，不能用空值把外层覆盖掉
   const parentUiContext = useChatUiContext()
-  const uiContext = useMemo(() => (onLinkClick ? { ...parentUiContext, onLinkClick } : parentUiContext), [onLinkClick, parentUiContext])
+  const uiContext = useMemo(() => {
+    if (
+      onLinkClick === undefined &&
+      urlTransform === undefined &&
+      transformChildren === undefined &&
+      components === undefined &&
+      controls === undefined
+    ) {
+      return parentUiContext
+    }
+    return {
+      ...parentUiContext,
+      ...(onLinkClick !== undefined ? { onLinkClick } : {}),
+      ...(urlTransform !== undefined ? { urlTransform } : {}),
+      ...(transformChildren !== undefined ? { transformMarkdownChildren: transformChildren } : {}),
+      ...(components !== undefined
+        ? {
+            markdownComponents: parentUiContext.markdownComponents
+              ? { ...parentUiContext.markdownComponents, ...components }
+              : components,
+          }
+        : {}),
+      ...(controls !== undefined ? { markdownControls: controls } : {}),
+    }
+  }, [parentUiContext, onLinkClick, urlTransform, transformChildren, components, controls])
+  const effectiveComponents = useMemo(
+    () => (uiContext.markdownComponents ? { ...agentComponents, ...uiContext.markdownComponents } : agentComponents),
+    [uiContext.markdownComponents],
+  )
+  const effectiveUrlTransform = useMemo(
+    () => (uiContext.urlTransform
+      ? (url: string, key?: string) => uiContext.urlTransform!(url, key ?? '')
+      : STREAMDOWN_URL_TRANSFORM),
+    [uiContext.urlTransform],
+  )
   const anchorPrefix = `agent-${useId().replace(/[^\w-]/g, '')}`
   const rootRef = useRef<HTMLDivElement>(null)
   const mermaidProp = useMemo(() => ({
@@ -451,8 +525,9 @@ export const ChatMarkdown = memo(function ChatMarkdown({ text, streaming, classN
         remarkPlugins={STREAMDOWN_REMARK_PLUGINS}
         rehypePlugins={rehypePlugins}
         allowedTags={STREAMDOWN_ALLOWED_TAGS}
-        urlTransform={STREAMDOWN_URL_TRANSFORM}
-        components={agentComponents}
+        urlTransform={effectiveUrlTransform}
+        components={effectiveComponents}
+        {...(uiContext.markdownControls !== undefined ? { controls: uiContext.markdownControls } : {})}
         BlockComponent={AgentBlock}
         parseMarkdownIntoBlocksFn={parseMarkdownIntoStableBlocks}
         className={className}

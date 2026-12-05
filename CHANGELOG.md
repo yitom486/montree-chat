@@ -4,6 +4,14 @@
 
 ## [未发布]
 
+## [0.2.2] - 2026-12-05
+
+- **全部包 · Tree-shaking 与轻量 `gen-ui` 子路径入口**：`@yitom/contracts` / `@yitom/chat-core` / `@yitom/chat-session` 声明 `"sideEffects": false`，`@yitom/chat-ui` / `@yitom/chat` 声明 `"sideEffects": ["*.css"]`；新增 `@yitom/chat-ui/gen-ui`（及 `@yitom/chat/gen-ui`）独立导出 `GenUiCard` / `DEFAULT_GEN_UI_CATALOG`，只接 GenUI 的宿主不再拉入 Streamdown / Shiki / Mermaid 分包。
+- **chat-ui：`ChatMarkdown` / `ChatUiProvider` 正文与链接扩展口**：支持 `transformChildren` / `transformMarkdownChildren`（作用于 `p`/`li`/`td`/`th` 正文文本，不触碰 `code` 与 `a`，可做时间戳引用跳播等增强）、`components` / `markdownComponents`、`urlTransform` 与 `controls` / `markdownControls`，以及通过 `ChatUiContext` / `ChatMessageList` 下传 `renderMarkdown` 自定义 Markdown 渲染器。
+- **chat-ui：`ChatComposer` 宿主交互扩展口**：新增 `ref: ChatComposerHandle`（`focus()` / `textarea`）、`hasAttachments`、`headerSlot`、`attachmentsSlot`、`onPaste` / `onPasteFiles`、`onKeyDown`、`onModifierEnter`（支持 `Ctrl+Enter` 插队）、`enterBehaviorWhileRunning`（`'steer' | 'submit'`）、`submitLabel` / `submitIcon` / `hideDefaultSend`。
+- **chat-ui / chat-session：`ChatMessageBubble` / `ChatMessageList` / `ChatPanel` 助手正文与复制控制槽**：新增 `renderAssistantBody`（可插入结构化块、证据卡或错误提示卡，返回 `null` 回退默认 Markdown）与 `getCopyText`（定制复制文本或返回 `null` 隐藏复制按钮）。
+- 全部 `@yitom/*` 锁步升级到 0.2.2。
+
 ## [0.1.26] - 2026-10-22
 
 - **chat-ui：`ChatMarkdown` 不再覆盖外层链接拦截**：此前每个 `ChatMarkdown` 都用自己的（未传时为空）`onLinkClick` 包一层 Provider，把 `ChatMessageList` 传入的宿主拦截覆盖掉，导致经列表接入的宿主收不到链接点击、webview 就地导航。现在未传时继承外层。新增单测。

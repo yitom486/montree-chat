@@ -43,7 +43,13 @@ import { ChatActivityGroup, type ChatWorkLogItem } from './chat-activity-group.j
 import { AgentLoadingState, currentRunStatus } from './AgentLoadingState.js'
 import { AgentPermissionCard, type AgentApprovalPending } from './agent-permission-card.js'
 import { AGENT_CHAT_COL_CLASS } from './AgentChatItem.js'
-import { ChatUiProvider } from './chat-ui-context.js'
+import {
+  ChatUiProvider,
+  useChatUiContext,
+  type ChatMarkdownComponents,
+  type ChatMarkdownControls,
+  type ChatMarkdownRenderProps,
+} from './chat-ui-context.js'
 import { logAcpLayoutProbe } from './layout-probe.js'
 import { cn } from './cn.js'
 
@@ -61,6 +67,8 @@ type ChatMessageListBubbleContext = Omit<Pick<ComponentProps<typeof ChatMessageB
   | 'renderToolOverride'
   | 'renderToolFailureGuide'
   | 'renderMessageExtras'
+  | 'renderAssistantBody'
+  | 'getCopyText'
 >, 'pendingPermission'> & {
   /** 当前待审批（无则 null；缺省 null） */
   pendingPermission?: AgentApprovalPending | null
@@ -109,6 +117,16 @@ export interface ChatMessageListProps extends ChatMessageListBubbleContext, HTML
    * 桌面宿主（Tauri / Electron）必须接管，否则 webview 会就地导航。
    */
   onLinkClick?: (href: string) => boolean | void
+  /** 自定义 URL 策略（覆盖默认 `sanitizeAgentUrl`） */
+  urlTransform?: (url: string, key?: string) => string
+  /** 段落/列表项/表格单元格（`p`/`li`/`td`/`th`）内子节点转换 */
+  transformMarkdownChildren?: (children: ReactNode) => ReactNode
+  /** 叠加或覆盖 Markdown 标签渲染组件 */
+  markdownComponents?: ChatMarkdownComponents
+  /** Streamdown 控件配置 */
+  markdownControls?: ChatMarkdownControls
+  /** 替换列表内 Markdown 正文渲染器 */
+  renderMarkdown?: (props: ChatMarkdownRenderProps) => ReactNode
   // 其余未知 props（`className/style/onContextMenu/data-*` 等）透传根容器：
   // 右键外壳 `asChild` 经 Slot 把 `onContextMenu` 注入直接子节点，
   // 宿主传包组件作子节点时由此落在根 div，行为与旧裸 div 一致。
@@ -157,6 +175,11 @@ export const ChatMessageList = memo(function ChatMessageList(
     renderWorkLog,
     renderMessageFooter,
     onLinkClick,
+    urlTransform,
+    transformMarkdownChildren,
+    markdownComponents,
+    markdownControls,
+    renderMarkdown,
     ref,
     theme,
     onPermissionRespond,
@@ -167,6 +190,8 @@ export const ChatMessageList = memo(function ChatMessageList(
     renderToolOverride,
     renderToolFailureGuide,
     renderMessageExtras,
+    renderAssistantBody,
+    getCopyText,
     isPromotedMessage,
     // 根 DOM 透传：右键外壳 `asChild` 经 Slot 把 `onContextMenu` 等注入直接子节点，
     // 此处铺根 div（className 与内部合并），行为与旧裸 div 一致。
@@ -183,10 +208,38 @@ export const ChatMessageList = memo(function ChatMessageList(
     renderToolOverride,
     renderToolFailureGuide,
     renderMessageExtras,
+    renderAssistantBody,
+    getCopyText,
   }
   const [nowMs, setNowMs] = useState(() => Date.now())
-  // 宿主能力经 context 下传：气泡、工具卡里渲染的 Markdown 都能拿到外链拦截
-  const uiContext = useMemo(() => ({ ...(onLinkClick ? { onLinkClick } : {}) }), [onLinkClick])
+  // 宿主能力经 context 下传：气泡、工具卡里渲染的 Markdown 都能拿到外链拦截与渲染定制
+  const parentUiContext = useChatUiContext()
+  const uiContext = useMemo(
+    () => ({
+      ...parentUiContext,
+      ...(onLinkClick !== undefined ? { onLinkClick } : {}),
+      ...(urlTransform !== undefined ? { urlTransform } : {}),
+      ...(transformMarkdownChildren !== undefined ? { transformMarkdownChildren } : {}),
+      ...(markdownComponents !== undefined
+        ? {
+            markdownComponents: parentUiContext.markdownComponents
+              ? { ...parentUiContext.markdownComponents, ...markdownComponents }
+              : markdownComponents,
+          }
+        : {}),
+      ...(markdownControls !== undefined ? { markdownControls } : {}),
+      ...(renderMarkdown !== undefined ? { renderMarkdown } : {}),
+    }),
+    [
+      parentUiContext,
+      onLinkClick,
+      urlTransform,
+      transformMarkdownChildren,
+      markdownComponents,
+      markdownControls,
+      renderMarkdown,
+    ],
+  )
   const streamingAny = messages.some((m) => m.streaming) || prompting
   const runStatus = currentRunStatus(messages, pendingPermission != null, prompting)
   // 底部状态行显隐：有可见流式内容（思考/带文本回答）时让位；
@@ -524,6 +577,8 @@ export const ChatMessageList = memo(function ChatMessageList(
                       renderToolOverride={renderToolOverride}
                       renderToolFailureGuide={renderToolFailureGuide}
                       renderMessageExtras={renderMessageExtras}
+                      renderAssistantBody={renderAssistantBody}
+                      getCopyText={getCopyText}
                     />
                   )
                 }
@@ -544,6 +599,8 @@ export const ChatMessageList = memo(function ChatMessageList(
                     renderToolOverride={renderToolOverride}
                     renderToolFailureGuide={renderToolFailureGuide}
                     renderMessageExtras={renderMessageExtras}
+                    renderAssistantBody={renderAssistantBody}
+                    getCopyText={getCopyText}
                     threadId={threadId}
                     prompting={prompting}
                     onGenerativeSubmit={onGenerativeSubmit}

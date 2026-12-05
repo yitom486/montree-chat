@@ -1,10 +1,28 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type ClipboardEvent as ReactClipboardEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+  type Ref,
+} from 'react'
 import { ArrowUp, CornerDownLeft, Square } from 'lucide-react'
 import { useChatComposerController } from '../headless/use-chat-composer-controller.js'
 import { cn } from './cn.js'
 
 /** 输入框最大高度（约 8 行），超过转内部滚动，避免顶掉消息区。 */
 const TEXTAREA_MAX_PX = 168
+
+export interface ChatComposerHandle {
+  /** 聚焦输入框并将光标移至末尾 */
+  focus: () => void
+  /** 访问底层 textarea 元素 */
+  readonly textarea: HTMLTextAreaElement | null
+}
 
 export interface ChatSlashCommand {
   name: string
@@ -13,6 +31,7 @@ export interface ChatSlashCommand {
 }
 
 export interface ChatComposerProps {
+  ref?: Ref<ChatComposerHandle>
   /** 受控草稿 */
   value: string
   onValueChange: (value: string) => void
@@ -24,6 +43,28 @@ export interface ChatComposerProps {
   onSteer?: (value: string) => void | boolean
   /** 可选：`/` 斜杠命令候选清单 */
   commands?: readonly ChatSlashCommand[]
+  /** 是否有待发送附件：允许空文本仅发附件。默认 false */
+  hasAttachments?: boolean
+  /** 输入框外框上方区域（如排队条） */
+  headerSlot?: ReactNode
+  /** 输入框内部 textarea 上方区域（如图片附件条） */
+  attachmentsSlot?: ReactNode
+  /** 原生粘贴回调（在 onPasteFiles 之前调用） */
+  onPaste?: (event: ReactClipboardEvent<HTMLTextAreaElement>) => void
+  /** 粘贴文件拦截：返回 `true` 时阻止默认粘贴行为 */
+  onPasteFiles?: (files: File[], event: ReactClipboardEvent<HTMLTextAreaElement>) => boolean | void
+  /** 键盘前置拦截：在三重 IME 守卫之后触发，`defaultPrevented` 时跳过内置 Enter 处理 */
+  onKeyDown?: (event: ReactKeyboardEvent<HTMLTextAreaElement>) => void
+  /** `Ctrl+Enter` / `Cmd+Enter` 快捷发送回调（返回 `false` 保留草稿） */
+  onModifierEnter?: (value: string) => void | boolean
+  /** 运行中按 `Enter` 的主行为：默认 `'steer'`（有 `onSteer` 时触发引导）；`'submit'` 则统一走 `onSubmit`（如入队） */
+  enterBehaviorWhileRunning?: 'steer' | 'submit'
+  /** 发送按钮无障碍与提示文案（默认 `'发送'`） */
+  submitLabel?: string
+  /** 替换默认发送按钮图标 */
+  submitIcon?: ReactNode
+  /** 隐藏默认发送按钮（仅由 `renderActions` 自绘发送/入队按钮时使用） */
+  hideDefaultSend?: boolean
   /** 回合进行中：显示停止按钮并切换占位提示。默认 false */
   running?: boolean
   /** 完全禁用输入 */
@@ -51,12 +92,24 @@ function matchSlashQuery(value: string): string | null {
  * Enter 发送、运行中中途引导（`onSteer`）、发送/停止按钮。
  */
 export function ChatComposer({
+  ref,
   value,
   onValueChange,
   onSubmit,
   onStop,
   onSteer,
   commands,
+  hasAttachments = false,
+  headerSlot,
+  attachmentsSlot,
+  onPaste,
+  onPasteFiles,
+  onKeyDown,
+  onModifierEnter,
+  enterBehaviorWhileRunning = 'steer',
+  submitLabel = '发送',
+  submitIcon,
+  hideDefaultSend = false,
   running = false,
   disabled = false,
   placeholder = '输入消息，Enter 发送 · Shift+Enter 换行',
@@ -72,14 +125,39 @@ export function ChatComposer({
   const [slashDismissedFor, setSlashDismissedFor] = useState<string | null>(null)
 
   // running 不交给控制器：控制器的 running 会封掉 canSend，这里要保留「生成中追加引导」
-  const { canSend, submit, textareaRef } = useChatComposerController({
+  const { canSend, submit, textareaRef, focusEnd } = useChatComposerController({
     value,
     onValueChange,
     disabled,
     running: false,
+    hasAttachments,
     onSubmit,
     onStop: onStop ?? (() => {}),
   })
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      focus() {
+        const el = textareaRef.current
+        if (!el || el.disabled) return
+        el.focus({ preventScroll: true })
+        try {
+          const len = el.value.length
+          el.setSelectionRange(len, len)
+        } catch {
+          /* 部分环境空 textarea 禁止设选区 */
+        }
+        if (document.activeElement !== el) {
+          focusEnd()
+        }
+      },
+      get textarea() {
+        return textareaRef.current
+      },
+    }),
+    [focusEnd, textareaRef],
+  )
 
   const slashQuery = useMemo(() => matchSlashQuery(value), [value])
   const slashMatches = useMemo(() => {
@@ -147,6 +225,8 @@ export function ChatComposer({
 
   return (
     <div className={cn('relative shrink-0', className)}>
+      {headerSlot}
+      <div className="relative">
       {slashMenuOpen ? (
         <div
           role="listbox"
@@ -191,6 +271,7 @@ export function ChatComposer({
       ) : null}
 
       <div className="rounded-2xl border border-border/70 bg-card transition-colors focus-within:border-primary/40">
+        {attachmentsSlot}
         <textarea
           ref={textareaRef}
           value={value}
@@ -199,6 +280,14 @@ export function ChatComposer({
           aria-label={ariaLabel}
           placeholder={running ? runningPlaceholder : placeholder}
           onChange={(event) => onValueChange(event.target.value)}
+          onPaste={(event) => {
+            onPaste?.(event)
+            if (event.defaultPrevented || !onPasteFiles) return
+            const files = Array.from(event.clipboardData?.files ?? [])
+            if (files.length > 0 && onPasteFiles(files, event) === true) {
+              event.preventDefault()
+            }
+          }}
           onCompositionStart={() => {
             composingRef.current = true
           }}
@@ -209,6 +298,9 @@ export function ChatComposer({
             // 三重守卫：组合事件 + isComposing + 229（部分输入法只给 keyCode）
             if (event.nativeEvent.isComposing || composingRef.current) return
             if ((event.nativeEvent as unknown as { keyCode?: number }).keyCode === 229) return
+
+            onKeyDown?.(event)
+            if (event.defaultPrevented) return
 
             if (slashMenuOpen) {
               if (event.key === 'ArrowDown') {
@@ -237,8 +329,17 @@ export function ChatComposer({
             }
 
             if (event.key !== 'Enter' || event.shiftKey) return
+            if ((event.ctrlKey || event.metaKey) && onModifierEnter) {
+              event.preventDefault()
+              if (!disabled && (value.trim().length > 0 || hasAttachments)) {
+                if (onModifierEnter(value) !== false) {
+                  onValueChange('')
+                }
+              }
+              return
+            }
             event.preventDefault()
-            if (hasSteerableDraft) {
+            if (hasSteerableDraft && enterBehaviorWhileRunning === 'steer') {
               submitSteer()
               return
             }
@@ -256,7 +357,7 @@ export function ChatComposer({
               <button
                 type="button"
                 aria-label="中途引导"
-                title="向当前回合注入补充引导 (Enter)"
+                title={enterBehaviorWhileRunning === 'steer' ? '向当前回合注入补充引导 (Enter)' : '向当前回合注入补充引导'}
                 onClick={submitSteer}
                 className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border/70 text-foreground outline-none transition-all active:scale-95 motion-reduce:active:scale-100 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
               >
@@ -274,18 +375,21 @@ export function ChatComposer({
                 <Square className="size-3.5" />
               </button>
             ) : null}
-            <button
-              type="button"
-              aria-label="发送"
-              title="发送"
-              disabled={!canSend}
-              onClick={() => submit()}
-              className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground outline-none transition-all active:scale-95 motion-reduce:active:scale-100 hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100"
-            >
-              <ArrowUp className="size-4" />
-            </button>
+            {!hideDefaultSend ? (
+              <button
+                type="button"
+                aria-label={submitLabel}
+                title={submitLabel}
+                disabled={!canSend}
+                onClick={() => submit()}
+                className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground outline-none transition-all active:scale-95 motion-reduce:active:scale-100 hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100"
+              >
+                {submitIcon ?? <ArrowUp className="size-4" />}
+              </button>
+            ) : null}
           </div>
         </div>
+      </div>
       </div>
 
       {hint ? <p className="mt-1.5 px-1 text-[11px] leading-4 text-muted-foreground">{hint}</p> : null}

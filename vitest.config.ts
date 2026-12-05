@@ -12,6 +12,7 @@ export default defineConfig({
       { find: '@yitom/contracts/core', replacement: `${src('contracts/src/core')}` },
       { find: '@yitom/contracts/types', replacement: `${src('contracts/src/types')}` },
       { find: '@yitom/chat-ui/lazy', replacement: `${src('chat-ui/src/ui/chat-markdown.lazy.tsx')}` },
+      { find: '@yitom/chat-ui/gen-ui', replacement: `${src('chat-ui/src/gen-ui.ts')}` },
       { find: /^@yitom\/contracts$/, replacement: `${src('contracts/src/index.ts')}` },
       { find: /^@yitom\/chat-core$/, replacement: `${src('chat-core/src/index.ts')}` },
       { find: /^@yitom\/chat-ui$/, replacement: `${src('chat-ui/src/index.ts')}` },

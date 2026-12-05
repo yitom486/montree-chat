@@ -56,6 +56,10 @@ describe('ChatMessageList 通用列表', () => {
     pendingPermission?: { requestId: number; toolCallId?: string; summary: string; options: [] } | null
     listRef?: React.RefObject<ChatMessageListHandle | null>
     renderMessageFooter?: (message: ChatMessage) => React.ReactNode
+    renderAssistantBody?: React.ComponentProps<typeof ChatMessageList>['renderAssistantBody']
+    getCopyText?: React.ComponentProps<typeof ChatMessageList>['getCopyText']
+    renderMarkdown?: React.ComponentProps<typeof ChatMessageList>['renderMarkdown']
+    transformMarkdownChildren?: React.ComponentProps<typeof ChatMessageList>['transformMarkdownChildren']
   } = {}) {
     await act(async () => {
       root.render(
@@ -68,6 +72,10 @@ describe('ChatMessageList 通用列表', () => {
           pendingPermission: props.pendingPermission ?? null,
           ref: props.listRef,
           renderMessageFooter: props.renderMessageFooter,
+          renderAssistantBody: props.renderAssistantBody,
+          getCopyText: props.getCopyText,
+          renderMarkdown: props.renderMarkdown,
+          transformMarkdownChildren: props.transformMarkdownChildren,
         }),
       )
     })
@@ -349,5 +357,31 @@ describe('ChatMessageList 通用列表', () => {
     scrollCalls.length = 0
     await renderList({ messages: [...withNewTurn, { id: 'u-next', role: 'user', text: '再问', createdAt: 6000 } as ChatMessage], listRef })
     expect(scrollCalls).toEqual([3000])
+  })
+
+  it('renderAssistantBody 可按消息定制助手正文或返回 null 回退，getCopyText 控制复制内容与显隐', async () => {
+    const msgs: ChatMessage[] = [
+      { id: 'a1', role: 'agent', text: '{"custom":1}', createdAt: 10 },
+      { id: 'a2', role: 'agent', text: '普通回复', createdAt: 20 },
+    ]
+    await renderList({
+      messages: msgs,
+      renderAssistantBody: (m) =>
+        m.id === 'a1' ? createElement('div', { 'data-testid': 'custom-body' }, '结构化视图') : null,
+      getCopyText: (m) => (m.id === 'a1' ? null : `自定义:${m.text}`),
+      renderMarkdown: ({ text }) => createElement('div', { 'data-testid': 'custom-md' }, text),
+    })
+
+    expect(container.querySelector('[data-testid="custom-body"]')?.textContent).toBe('结构化视图')
+    expect(container.querySelector('[data-testid="custom-md"]')?.textContent).toBe('普通回复')
+
+    const copyButtons = container.querySelectorAll('button[aria-label="复制回答原文"]')
+    expect(copyButtons).toHaveLength(1)
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    await act(async () => {
+      copyButtons[0]!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(writeText).toHaveBeenCalledWith('自定义:普通回复')
   })
 })

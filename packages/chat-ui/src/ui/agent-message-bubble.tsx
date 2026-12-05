@@ -6,7 +6,7 @@
  * M4 主题 prop 化：`theme?: ChatMarkdownTheme`（缺省 `light`），不再读宿主 store。
  */
 import { Check, Copy, Pencil } from 'lucide-react'
-import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AgentChatItem } from './AgentChatItem.js'
 import { BuiMessage } from './BuiMessage.js'
 import { BuiThinking } from './BuiThinking.js'
@@ -23,11 +23,18 @@ import { splitInlinePresent, type InlinePresentSlot } from '@yitom/chat-core'
 import { isRichToolMessage } from '@yitom/chat-core'
 import { ChatMarkdownFallback, ChatMarkdownLazy } from './chat-markdown.lazy.js'
 import type { ChatMarkdownTheme } from './chat-markdown.js'
+import { useChatUiContext } from './chat-ui-context.js'
 import { cn } from './cn.js'
 import type { ChatMessage as AcpChatMessage } from '@yitom/chat-core'
 import type { GenerativeSubmitPayload } from './component-ui-card.js'
 
-interface ChatMessageBubbleProps {
+export interface AssistantBodyRenderContext {
+  streaming: boolean
+  theme: ChatMarkdownTheme
+  defaultBody: ReactNode
+}
+
+export interface ChatMessageBubbleProps {
   message: AcpChatMessage
   inlinePresentSlots?: Map<number, InlinePresentSlot>
   suppressPresentResult?: boolean
@@ -57,6 +64,10 @@ interface ChatMessageBubbleProps {
   renderToolFailureGuide?: (message: AcpChatMessage) => ReactNode
   /** 宿主可选：在助手/用户消息气泡尾部追加业务块（如领域提议列表、分步卡片） */
   renderMessageExtras?: (message: AcpChatMessage) => ReactNode
+  /** 宿主可选：覆盖助手消息正文渲染（如结构化块、证据卡或错误态样式）；返回 null/undefined 回退默认 */
+  renderAssistantBody?: (message: AcpChatMessage, ctx: AssistantBodyRenderContext) => ReactNode | null | undefined
+  /** 宿主可选：覆盖「复制回答原文」文本；返回 null/空串隐藏复制按钮 */
+  getCopyText?: (message: AcpChatMessage) => string | null
   /** 聊天 Markdown 主题（缺省 `light`） */
   theme?: ChatMarkdownTheme
 }
@@ -77,8 +88,11 @@ export function ChatMessageBubble({
   renderToolOverride,
   renderToolFailureGuide,
   renderMessageExtras,
+  renderAssistantBody,
+  getCopyText,
   theme = 'light',
 }: ChatMessageBubbleProps) {
+  const { renderMarkdown } = useChatUiContext()
   const [copied, setCopied] = useState(false)
   // 流式 chunk 不重置选择；思考落定只自动收起一次，之后仍可手动查看。
   const [thoughtOpen, setThoughtOpen] = useState(Boolean(message.streaming))
@@ -112,6 +126,12 @@ export function ChatMessageBubble({
       ),
     [],
   )
+  const renderMarkdownNode = (mdText: string, mdStreaming: boolean, key?: number) => {
+    if (renderMarkdown) {
+      return <Fragment key={key}>{renderMarkdown({ text: mdText, streaming: mdStreaming, className: markdownClassName, theme })}</Fragment>
+    }
+    return <ChatMarkdownLazy key={key} text={mdText} streaming={mdStreaming} className={markdownClassName} theme={theme} />
+  }
 
   if (message.role === 'system') {
     return (
@@ -198,9 +218,13 @@ export function ChatMessageBubble({
           onToggle={() => setThoughtOpen((v) => !v)}
           partKey={`thought-${message.id}`}
           body={
-            <Suspense fallback={<ChatMarkdownFallback text={message.text} />}>
-              <ChatMarkdownLazy text={renderText} streaming={Boolean(message.streaming)} className={markdownClassName} theme={theme} />
-            </Suspense>
+            renderMarkdown ? (
+              renderMarkdownNode(renderText, Boolean(message.streaming))
+            ) : (
+              <Suspense fallback={<ChatMarkdownFallback text={message.text} />}>
+                {renderMarkdownNode(renderText, Boolean(message.streaming))}
+              </Suspense>
+            )
           }
         />
       </div>
@@ -288,39 +312,48 @@ export function ChatMessageBubble({
         </BuiMessage>
       ) : showEmptyStreaming ? (
         <AgentLoadingState label={runStatus?.label ?? (pendingPermission ? '等待批准' : '等待响应')} seconds={elapsedSeconds} awaitingApproval={runStatus?.phase === 'approval' || pendingPermission != null} />
-      ) : (
-        <BuiMessage from="assistant" streaming={showStreaming}>
-        <BeuiStreamingResponse streaming={showStreaming} actions={message.text ? (
-          <button type="button" aria-label="复制回答原文" title="复制回答原文（Markdown）" onClick={() => void copyText(message.text)} className="flex size-8 items-center justify-center rounded-md text-muted-foreground/80 outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring">
-            {copied ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
-          </button>
-        ) : null}>
+      ) : (() => {
+        const defaultMarkdown = inlinePresentSlots?.size ? splitInlinePresent(renderText).map(part => {
+          if (part.kind === 'markdown') return renderMarkdownNode(part.text, showStreaming, part.offset)
+          const slot = inlinePresentSlots.get(part.offset)
+          return slot?.state === 'ready' && slot.message ? (
+            <div key={part.offset} data-testid="inline-present" className="my-3 min-w-0 max-w-full">
+              {renderBusinessResult?.(slot.message, { threadId, prompting, onGenerativeSubmit })}
+            </div>
+          ) : slot?.state === 'streaming' ? (
+            <div key={part.offset} data-testid="inline-present-loading" className="my-3 rounded-xl border border-border/60 bg-card px-3 py-2">
+              <BeuiAgentProgress label="交互组件将在回答完成后嵌入此处" elapsedSeconds={null} />
+            </div>
+          ) : (
+            <p key={part.offset} className="my-2 text-xs text-muted-foreground" role="status">
+              {slot?.state === 'duplicate' ? '该组件已在上文展示' : '引用的组件不可用，请查看工具结果或重新生成'}
+            </p>
+          )
+        }) : renderMarkdownNode(renderText, showStreaming)
+        const defaultBody = renderMarkdown ? defaultMarkdown : (
           <Suspense
             fallback={
               <ChatMarkdownFallback text={renderText} className={markdownClassName} />
             }
           >
-            {inlinePresentSlots?.size ? splitInlinePresent(renderText).map(part => {
-              if (part.kind === 'markdown') return <ChatMarkdownLazy key={part.offset} text={part.text} streaming={showStreaming} className={markdownClassName} theme={theme} />
-              const slot = inlinePresentSlots.get(part.offset)
-              return slot?.state === 'ready' && slot.message ? (
-                <div key={part.offset} data-testid="inline-present" className="my-3 min-w-0 max-w-full">
-                  {renderBusinessResult?.(slot.message, { threadId, prompting, onGenerativeSubmit })}
-                </div>
-              ) : slot?.state === 'streaming' ? (
-                <div key={part.offset} data-testid="inline-present-loading" className="my-3 rounded-xl border border-border/60 bg-card px-3 py-2">
-                  <BeuiAgentProgress label="交互组件将在回答完成后嵌入此处" elapsedSeconds={null} />
-                </div>
-              ) : (
-                <p key={part.offset} className="my-2 text-xs text-muted-foreground" role="status">
-                  {slot?.state === 'duplicate' ? '该组件已在上文展示' : '引用的组件不可用，请查看工具结果或重新生成'}
-                </p>
-              )
-            }) : <ChatMarkdownLazy text={renderText} streaming={showStreaming} className={markdownClassName} theme={theme} />}
+            {defaultMarkdown}
           </Suspense>
-        </BeuiStreamingResponse>
-        </BuiMessage>
-      )}
+        )
+        const customBody = renderAssistantBody?.(message, { streaming: showStreaming, theme, defaultBody })
+        const body = customBody !== undefined && customBody !== null ? customBody : defaultBody
+        const copySource = getCopyText !== undefined ? (getCopyText(message) ?? '') : message.text
+        return (
+          <BuiMessage from="assistant" streaming={showStreaming}>
+            <BeuiStreamingResponse streaming={showStreaming} actions={copySource ? (
+              <button type="button" aria-label="复制回答原文" title="复制回答原文（Markdown）" onClick={() => void copyText(copySource)} className="flex size-8 items-center justify-center rounded-md text-muted-foreground/80 outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring">
+                {copied ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
+              </button>
+            ) : null}>
+              {body}
+            </BeuiStreamingResponse>
+          </BuiMessage>
+        )
+      })()}
       {renderMessageExtras?.(message)}
     </AgentChatItem>
   )

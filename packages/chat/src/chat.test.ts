@@ -11,6 +11,7 @@ import * as contracts from './contracts.js'
 import * as chatCore from './chat-core.js'
 import * as chatUi from './chat-ui.js'
 import * as chatSession from './chat-session.js'
+import * as genUi from './gen-ui.js'
 
 describe('@yitom/chat umbrella package', () => {
   it('exports core UI components and helpers from main entry', () => {
@@ -30,5 +31,7 @@ describe('@yitom/chat umbrella package', () => {
     expect(chatCore.CHAT_CORE_SCAFFOLD).toBe('chat-core')
     expect(chatUi.CHAT_UI_SCAFFOLD).toBe('chat-ui')
     expect(chatSession.createChatSessionStore).toBeDefined()
+    expect(genUi.GenUiCard).toBeDefined()
+    expect(genUi.DEFAULT_GEN_UI_CATALOG).toBeDefined()
   })
 })

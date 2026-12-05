@@ -9,6 +9,7 @@
 | 需求 | 使用方式 |
 |---|---|
 | 只渲染 Markdown | `ChatMarkdown`；轻入口用 `@yitom/chat-ui/lazy` 的 `ChatMarkdownLazy` |
+| 只使用声明式 GenUI 卡片 | 从 `@yitom/chat-ui/gen-ui` 按需导入 `GenUiCard` / `DEFAULT_GEN_UI_CATALOG`（不拉入 Streamdown / Mermaid） |
 | 直接要一个能用的输入框 | `ChatComposer`：自增高 textarea、IME 防误触、Enter 发送、发送/停止；发送链路与工具区经 props 接入 |
 | 自备消息、输入框和请求链路 | `ChatMessageList`：受控消息列表，包含历史分页、滚动恢复、工作记录、气泡与审批展示 |
 | 自定义列表布局 | 单独组合 `ChatMessageBubble`、`ChatActivityGroup`，或用 `useChatTimeline` 自绘 |
@@ -102,8 +103,8 @@ export function ExampleChat() {
 
 | 组件 | 用途 | 关键 props |
 |---|---|---|
-| `ChatMessageList` | 消息区：历史窗口、贴底跟滚、工作记录、审批、回到底部 | `messages` / `threadId` / `prompting` / `renderMessageFooter` / `emptyState` / `onLinkClick` |
-| `ChatComposer` | 输入区：自增高、IME 防误触、Enter 发送、发送/停止 | `value` / `onValueChange` / `onSubmit` / `running` / `onStop` / `toolbarStart` / `renderActions` |
+| `ChatMessageList` | 消息区：历史窗口、贴底跟滚、工作记录、审批、回到底部 | `messages` / `threadId` / `prompting` / `renderAssistantBody` / `getCopyText` / `renderMarkdown` / `renderMessageFooter` / `emptyState` / `onLinkClick` |
+| `ChatComposer` | 输入区：自增高、IME 防误触、Enter 发送、发送/停止、附件与快捷键槽 | `ref` / `value` / `onValueChange` / `onSubmit` / `onModifierEnter` / `enterBehaviorWhileRunning` / `running` / `onStop` / `hasAttachments` / `headerSlot` / `attachmentsSlot` / `onPasteFiles` / `toolbarStart` / `renderActions` |
 | `ChatPanelHeader` | 顶栏骨架：标题 + 状态行 + 右侧操作 | `title` / `status` / `subtitle` / `actions` |
 | `ChatStatusBadge` | 状态胶囊：连接/就绪/进行中/回退/失败 | `tone` / `label` / `pulse` / `icon` / `title` |
 | `ChatEmptyState` | 空态卡片：图标 + 标题 + 说明 + 提示 + 操作 | `title` / `description` / `hint` / `action` / `icon` |

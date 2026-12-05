@@ -21,6 +21,8 @@ type ActivityContextProps = Pick<ComponentProps<typeof ChatMessageBubble>,
   | 'renderToolOverride'
   | 'renderToolFailureGuide'
   | 'renderMessageExtras'
+  | 'renderAssistantBody'
+  | 'getCopyText'
 >
 
 export interface ChatActivityGroupProps extends ActivityContextProps {
