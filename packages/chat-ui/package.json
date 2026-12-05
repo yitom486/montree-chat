@@ -1,13 +1,13 @@
 {
   "name": "@yitom/chat-ui",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "module",
   "description": "Montree 聊天渲染 UI：无头 hooks + 默认样式组件（ACP/传输零耦合，交互经回调回宿主）",
   "dependencies": {
     "@assistant-ui/react": "^0.15.27",
     "@base-ui-components/react": "^1.0.0-rc.0",
-    "@yitom/chat-core": "^0.2.0",
-    "@yitom/contracts": "^0.2.0",
+    "@yitom/chat-core": "^0.2.1",
+    "@yitom/contracts": "^0.2.1",
     "@streamdown/cjk": "^1.0.4",
     "@streamdown/code": "2.0.0",
     "@streamdown/math": "^1.0.3",

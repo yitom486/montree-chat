@@ -66,4 +66,21 @@ describe('gen-ui contract & tolerant validation', () => {
     expect(normalizeGenUiSpec({ root: 'missing', elements: { a: { type: 'Text' } } }).ok).toBe(false)
     expect(normalizeGenUiSpec({ root: 'a', elements: {} }).ok).toBe(false)
   })
+
+  it('preserves computed expressions and visibleWhen while stripping forbidden keys', () => {
+    const built = buildGenUiPresentResult({
+      title: '本地实时推演',
+      root: 'r',
+      state: { threshold: 430 },
+      computed: JSON.parse('{"p95":"450 - 35","__proto__":"bad","constructor":"bad"}'),
+      elements: {
+        r: { type: 'Stack', children: ['warn'] },
+        warn: { type: 'Callout', props: { content: '超时' }, visibleWhen: 'p95 > threshold' },
+      },
+    })
+    expect(built.ok).toBe(true)
+    if (!built.ok) return
+    expect(built.value.spec.computed).toEqual({ p95: '450 - 35' })
+    expect(built.value.spec.elements.warn?.visibleWhen).toBe('p95 > threshold')
+  })
 })

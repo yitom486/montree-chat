@@ -1,4 +1,4 @@
-import { Component, useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { LayoutGrid, PanelRightOpen } from 'lucide-react'
 import { COMPONENT_UI_MAX_SUBMIT_BYTES, type GenUiElement, type GenUiSpec, type PresentGenUi } from '@yitom/contracts'
 import { ArtifactZoomSurface } from '../artifact-zoom-surface.js'
@@ -12,6 +12,7 @@ import {
   resultCardClassName,
 } from '../result-card.js'
 import { DEFAULT_GEN_UI_CATALOG } from './gen-ui-catalog.js'
+import { evaluateGenUiComputed, evaluateGenUiCondition } from './gen-ui-expr.js'
 import {
   collectInitialGenUiState,
   type GenUiCardProps,
@@ -134,6 +135,10 @@ function renderGenUiElement(
   const el = elements[elementId]
   if (!el) return null
 
+  const cond =
+    el.visibleWhen ?? (typeof el.props?.visibleWhen === 'string' ? el.props.visibleWhen : undefined)
+  if (cond && !evaluateGenUiCondition(cond, runtime.resolvedState)) return null
+
   const nextVisiting = new Set(visiting)
   nextVisiting.add(elementId)
 
@@ -178,11 +183,27 @@ export function GenUiCard({
   onOpenInPane,
   className,
 }: GenUiCardProps) {
-  const [state, setState] = useState<GenUiState>(() => collectInitialGenUiState(result.spec))
+  const initialState = useMemo(() => collectInitialGenUiState(result.spec), [result.spec])
+  const [state, setState] = useState<GenUiState>(initialState)
+  const resolvedState = useMemo(
+    () => evaluateGenUiComputed(result.spec.computed, state),
+    [result.spec.computed, state],
+  )
   const fieldLabels = useMemo(() => collectFieldLabels(result.spec), [result.spec])
   const submittingRef = useRef(false)
   const [submitting, setSubmitting] = useState(false)
+  const [submittingButtonId, setSubmittingButtonId] = useState<string | null>(null)
+  const [submittedButtonId, setSubmittedButtonId] = useState<string | null>(null)
+  const submittedTimerRef = useRef<number | null>(null)
   const [submitError, setSubmitError] = useState<string | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (submittedTimerRef.current !== null) {
+        window.clearTimeout(submittedTimerRef.current)
+      }
+    }
+  }, [])
 
   const mergedCatalog = useMemo<GenUiCatalog>(
     () => (catalog ? { ...DEFAULT_GEN_UI_CATALOG, ...catalog } : DEFAULT_GEN_UI_CATALOG),
@@ -193,8 +214,18 @@ export function GenUiCard({
     setState((prev) => ({ ...prev, [id]: value }))
   }, [])
 
+  const resetState = useCallback(() => {
+    setState(initialState)
+    setSubmitError(null)
+  }, [initialState])
+
+  const patchState = useCallback((patch: Record<string, unknown>) => {
+    setState((prev) => ({ ...prev, ...patch }))
+    setSubmitError(null)
+  }, [])
+
   const submit = useCallback(
-    (extraPayload?: Record<string, unknown>, buttonLabel?: string) => {
+    (extraPayload?: Record<string, unknown>, buttonLabel?: string, buttonId?: string) => {
       if (prompting || submittingRef.current || !onSubmit) return
       const payload = buildGenUiSubmitPayload(result, threadId, state, fieldLabels, extraPayload, buttonLabel)
       if (new TextEncoder().encode(JSON.stringify(payload.selections)).length > COMPONENT_UI_MAX_SUBMIT_BYTES) {
@@ -202,15 +233,30 @@ export function GenUiCard({
         return
       }
       setSubmitError(null)
+      const activeButtonId = buttonId ?? '__submit__'
       submittingRef.current = true
       setSubmitting(true)
+      setSubmittingButtonId(activeButtonId)
+      setSubmittedButtonId(null)
+      if (submittedTimerRef.current !== null) {
+        window.clearTimeout(submittedTimerRef.current)
+        submittedTimerRef.current = null
+      }
       void Promise.resolve(onSubmit(payload))
+        .then(() => {
+          setSubmittedButtonId(activeButtonId)
+          submittedTimerRef.current = window.setTimeout(() => {
+            submittedTimerRef.current = null
+            setSubmittedButtonId(null)
+          }, 1800)
+        })
         .catch(() => {
           setSubmitError('提交失败，请重试')
         })
         .finally(() => {
           submittingRef.current = false
           setSubmitting(false)
+          setSubmittingButtonId(null)
         })
     },
     [fieldLabels, onSubmit, prompting, result, state, threadId],
@@ -220,12 +266,19 @@ export function GenUiCard({
     () => ({
       result,
       state,
+      resolvedState,
       disabled: Boolean(prompting) || submitting || !onSubmit,
+      prompting: Boolean(prompting),
+      submitting,
+      submittingButtonId,
+      submittedButtonId,
       setField,
+      resetState,
+      patchState,
       submit,
       triggerAction: onAction,
     }),
-    [onAction, onSubmit, prompting, result, setField, state, submit, submitting],
+    [onAction, onSubmit, patchState, prompting, resetState, resolvedState, result, setField, state, submit, submittedButtonId, submitting, submittingButtonId],
   )
 
   const elementCount = Object.keys(result.spec.elements).length

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AppWindow, RotateCcw, Send } from 'lucide-react'
+import { AppWindow, Loader2, RotateCcw, Send } from 'lucide-react'
 import type {
   McpAppHostContext,
   McpAppTheme,
@@ -348,10 +348,16 @@ export function McpAppCard({
                 size="sm"
                 className="h-7 gap-1 px-2.5 text-[11px]"
                 disabled={Boolean(prompting) || sending || !onSubmit}
+                aria-busy={sending || undefined}
+                title={prompting ? '助手回复中，请稍候' : '确认发送'}
                 onClick={() => void confirmSend()}
               >
-                <Send className="size-3" />
-                <span>确认发送</span>
+                {sending ? (
+                  <Loader2 className="size-3 animate-spin motion-reduce:animate-none" />
+                ) : (
+                  <Send className="size-3" />
+                )}
+                <span>{sending ? '发送中…' : '确认发送'}</span>
               </Button>
               <Button
                 type="button"

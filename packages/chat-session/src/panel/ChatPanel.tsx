@@ -3,8 +3,10 @@ import {
   AgentPermissionCard,
   ChatActivityGroup,
   ChatMessageBubble,
+  ChatPanelHeader,
   useChatTimeline,
   type ChatMarkdownTheme,
+  type ChatSlashCommand,
   type GenerativeSubmitPayload,
 } from '@yitom/chat-ui'
 import { timelineRendersInlineApproval, type ChatMessage } from '@yitom/chat-core'
@@ -27,6 +29,18 @@ export interface ChatPanelProps {
   thoughtOptions?: string[]
   /** 根节点 className 透传（包内只给最小可用结构，不写应用主题）。 */
   className?: string
+  /** 可选面板头标题（传入时渲染标准 `ChatPanelHeader`） */
+  headerTitle?: ReactNode
+  /** 可选面板头状态徽章 */
+  statusBadge?: ReactNode
+  /** 可选面板头右侧操作区 */
+  headerActions?: ReactNode
+  /** 可选 `/` 斜杠命令列表 */
+  commands?: readonly ChatSlashCommand[]
+  /** 可选运行中中途引导回调 */
+  onSteer?: (text: string) => void
+  /** 可选输入框占位文案 */
+  placeholder?: string
   /**
    * 富业务结果槽（G1）：宿主业务卡渲染。缺省不渲染。
    */
@@ -84,6 +98,12 @@ export function ChatPanel({
   runtimes,
   thoughtOptions,
   className,
+  headerTitle,
+  statusBadge,
+  headerActions,
+  commands,
+  onSteer,
+  placeholder,
   renderBusinessResult,
   renderPlanCard,
   renderToolOverride,
@@ -108,9 +128,19 @@ export function ChatPanel({
   const thinkingValue = state.modelConfig.thinkingLevel ?? thoughtOptions?.[0] ?? ''
 
   return (
-    <div className={className} data-testid="chat-panel">
+    <div className={className ?? 'flex min-h-0 flex-1 flex-col'} data-testid="chat-panel">
+      {headerTitle || statusBadge || headerActions ? (
+        <ChatPanelHeader
+          title={headerTitle ?? '对话'}
+          status={statusBadge}
+          actions={headerActions}
+        />
+      ) : null}
       {runtimes.length > 0 ? (
-        <div data-testid="chat-model-row">
+        <div
+          data-testid="chat-model-row"
+          className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border/50 px-3 py-1.5 text-xs"
+        >
           <select
             data-testid="chat-runtime-select"
             aria-label="运行时"
@@ -119,6 +149,7 @@ export function ChatPanel({
               actions.selectRuntime(e.target.value)
               onRuntimeChange?.(e.target.value)
             }}
+            className="h-7 rounded-md border border-border/60 bg-background px-2 text-xs text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring"
           >
             {runtimes.map((r) => (
               <option key={r.id} value={r.id}>
@@ -132,6 +163,7 @@ export function ChatPanel({
               aria-label="思考档"
               value={thinkingValue}
               onChange={(e) => actions.setThinking(e.target.value)}
+              className="h-7 rounded-md border border-border/60 bg-background px-2 text-xs text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring"
             >
               {thoughtOptions.map((t) => (
                 <option key={t} value={t}>
@@ -142,7 +174,7 @@ export function ChatPanel({
           ) : null}
         </div>
       ) : null}
-      <div data-testid="chat-timeline">
+      <div data-testid="chat-timeline" className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
         {timeline.map((item) =>
           item.kind === 'message' ? (
             <ChatMessageBubble
@@ -186,7 +218,12 @@ export function ChatPanel({
           onRespond={actions.respondPermission}
         />
       ) : null}
-      <ChatComposer onSend={actions.sendText} />
+      <ChatComposer
+        onSend={actions.sendText}
+        commands={commands}
+        onSteer={onSteer}
+        placeholder={placeholder}
+      />
     </div>
   )
 }

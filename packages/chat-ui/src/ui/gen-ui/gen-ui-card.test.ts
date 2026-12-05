@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PresentGenUi } from '@yitom/contracts'
 import { GenUiCard, buildGenUiSubmitPayload } from './gen-ui-card.js'
+import type { GenerativeSubmitPayload } from '../component-ui-card.js'
 import type { GenUiCatalog } from './gen-ui-types.js'
 
 ;(globalThis as unknown as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true
@@ -295,6 +296,177 @@ describe('GenUiCard', () => {
       paneBtn?.click()
     })
     expect(onOpenInPane).toHaveBeenCalledWith(res)
+  })
+
+  it('shows immediate submitting feedback on async submit and supports instant reset/setState and custom action fallback', async () => {
+    let resolveSubmit!: () => void
+    const onSubmit = vi.fn(
+      (_payload: GenerativeSubmitPayload) =>
+        new Promise<void>((resolve) => {
+          resolveSubmit = resolve
+        }),
+    )
+    const res: PresentGenUi = {
+      schemaVersion: 1,
+      kind: 'gen-ui',
+      id: 'present-gen-ui-responsive',
+      title: '按钮实时响应测试',
+      spec: {
+        root: 'root',
+        elements: {
+          root: { type: 'Stack', children: ['sel', 'btns'] },
+          sel: {
+            type: 'Select',
+            props: {
+              id: 'mode',
+              label: '模式',
+              defaultValue: 'fast',
+              options: [
+                { value: 'fast', label: '快速' },
+                { value: 'deep', label: '深度' },
+              ],
+            },
+          },
+          btns: { type: 'Stack', props: { direction: 'horizontal' }, children: ['preset', 'reset', 'custom'] },
+          preset: { type: 'Button', props: { label: '切到深度', action: 'setState', payload: { mode: 'deep' } } },
+          reset: { type: 'Button', props: { label: '重置', action: 'reset' } },
+          custom: { type: 'Button', props: { label: '立即执行', action: 'confirm', payload: { source: 'cta' } } },
+        },
+      },
+    }
+
+    act(() => {
+      root.render(createElement(GenUiCard, { result: res, threadId: 't-resp', onSubmit }))
+    })
+
+    const presetBtn = container.querySelector('[data-action="setState"]') as HTMLButtonElement
+    const resetBtn = container.querySelector('[data-action="reset"]') as HTMLButtonElement
+    const customBtn = container.querySelector('[data-action="confirm"]') as HTMLButtonElement
+    const deepRadio = Array.from(container.querySelectorAll('[role="radio"]')).find((b) => b.textContent === '深度') as HTMLButtonElement
+
+    // 1) setState updates local state in 0ms and flashes feedback
+    expect(deepRadio.getAttribute('aria-checked')).toBe('false')
+    act(() => {
+      presetBtn.click()
+    })
+    expect(deepRadio.getAttribute('aria-checked')).toBe('true')
+    expect(presetBtn.textContent).toContain('已应用')
+
+    // 2) reset restores initial state in 0ms and flashes feedback
+    act(() => {
+      resetBtn.click()
+    })
+    expect(deepRadio.getAttribute('aria-checked')).toBe('false')
+    expect(resetBtn.textContent).toContain('已重置')
+
+    // 3) custom action without onAction falls back to onSubmit and shows immediate 发送中… -> 已提交
+    act(() => {
+      customBtn.click()
+    })
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+    expect(onSubmit.mock.calls[0]?.[0]?.selections).toMatchObject({ mode: 'fast', action: 'confirm', source: 'cta' })
+    expect(customBtn.textContent).toContain('发送中…')
+    expect(customBtn.getAttribute('aria-busy')).toBe('true')
+    expect(customBtn.disabled).toBe(true)
+
+    await act(async () => {
+      resolveSubmit()
+      await Promise.resolve()
+    })
+    expect(customBtn.textContent).toContain('已提交')
+    expect(customBtn.disabled).toBe(false)
+  })
+
+  it('updates metrics, charts, threshold lines, and conditional callouts in 0ms locally without invoking onSubmit', () => {
+    const onSubmit = vi.fn()
+    const res: PresentGenUi = {
+      schemaVersion: 1,
+      kind: 'gen-ui',
+      id: 'present-gen-ui-local-reactive',
+      title: '零往返实时推演看板',
+      spec: {
+        root: 'root',
+        state: { threshold: 430, opts: ['eu', 'cache'] },
+        computed: {
+          p95: "455 - (has(opts, 'eu') ? 35 : 0) - (has(opts, 'cache') ? 15 : 0)",
+          savings: "has(opts, 'light') ? 2400 : 0",
+          alerting: 'p95 > threshold',
+        },
+        elements: {
+          root: { type: 'Stack', children: ['kpis', 'chart', 'warn', 'threshold', 'opts'] },
+          kpis: { type: 'Grid', props: { columns: 2 }, children: ['mP95', 'mSave'] },
+          mP95: { type: 'Metric', props: { label: '预计 P95', value: '{{p95}}ms' } },
+          mSave: { type: 'Metric', props: { label: '月省成本', value: '${{savings}}' } },
+          chart: {
+            type: 'Chart',
+            props: {
+              chartType: 'bar',
+              xKey: 'region',
+              thresholdKey: 'threshold',
+              data: [
+                { region: '欧区', p95: "{{455 - (has(opts, 'eu') ? 35 : 0)}}" },
+                { region: '亚太', p95: 380 },
+              ],
+            },
+          },
+          warn: {
+            type: 'Callout',
+            visibleWhen: 'alerting',
+            props: { tone: 'warning', title: '超出阈值', content: '当前 P95={{p95}}ms > {{threshold}}ms' },
+          },
+          threshold: { type: 'Slider', props: { id: 'threshold', label: 'P95 阈值', min: 350, max: 500, step: 10, defaultValue: 430, unit: 'ms' } },
+          opts: {
+            type: 'Checklist',
+            props: {
+              id: 'opts',
+              label: '优化项',
+              items: [
+                { id: 'eu', label: '欧区节点扩容' },
+                { id: 'cache', label: '延长缓存 TTL' },
+                { id: 'light', label: '分流至轻量模型' },
+              ],
+            },
+          },
+        },
+      },
+    }
+
+    act(() => {
+      root.render(createElement(GenUiCard, { result: res, threadId: 't-local', onSubmit }))
+    })
+
+    // 初始：eu+cache 勾选 -> p95=405ms, threshold=430ms, savings=$0, 不告警；勾选文本无删除线
+    expect(container.textContent).toContain('405ms')
+    expect(container.textContent).toContain('$0')
+    expect(container.textContent).not.toContain('超出阈值')
+    expect(container.querySelector('[data-testid="gen-ui-chart-threshold"]')?.textContent).toContain('430')
+    const euSpan = Array.from(container.querySelectorAll('[data-testid="gen-ui-checklist"] span')).find(
+      (el) => el.textContent === '欧区节点扩容',
+    )
+    expect(euSpan?.className).not.toContain('line-through')
+
+    // 1) 取消勾选 eu -> p95 立刻跳到 440ms (>430ms)，0ms 出现告警 Callout
+    const checkboxes = Array.from(container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'))
+    act(() => {
+      checkboxes[0]?.click()
+      checkboxes[2]?.click()
+    })
+    expect(container.textContent).toContain('440ms')
+    expect(container.textContent).toContain('$2400')
+    expect(container.textContent).toContain('超出阈值')
+    expect(container.textContent).toContain('当前 P95=440ms > 430ms')
+
+    // 2) 拖动滑块把阈值调高到 460 -> 0ms 更新阈值线，告警自动消失
+    const slider = container.querySelector('input[type="range"]') as HTMLInputElement
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
+      setter?.call(slider, '460')
+      slider.dispatchEvent(new Event('input', { bubbles: true }))
+      slider.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(container.querySelector('[data-testid="gen-ui-chart-threshold"]')?.textContent).toContain('460')
+    expect(container.textContent).not.toContain('超出阈值')
+    expect(onSubmit).not.toHaveBeenCalled()
   })
 })
 

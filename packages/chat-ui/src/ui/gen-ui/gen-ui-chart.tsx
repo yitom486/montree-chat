@@ -13,6 +13,8 @@ export interface GenUiChartProps {
   data: Array<Record<string, unknown>>
   xKey?: string
   series?: GenUiChartSeries[]
+  threshold?: number
+  thresholdLabel?: string
   height?: number
   className?: string
 }
@@ -94,6 +96,8 @@ export function GenUiChart({
   data,
   xKey: xKeyProp,
   series: seriesProp,
+  threshold,
+  thresholdLabel,
   height: heightProp,
   className,
 }: GenUiChartProps) {
@@ -185,15 +189,16 @@ export function GenUiChart({
   }
 
   // ── Bar / Line / Area ──
-  const vbWidth = 520
+  const vbWidth = 360
   const vbHeight = height
-  const padLeft = 44
+  const padLeft = 38
   const padRight = 14
-  const padTop = 14
-  const padBottom = 30
+  const padTop = 16
+  const padBottom = 28
   const plotW = vbWidth - padLeft - padRight
   const plotH = vbHeight - padTop - padBottom
 
+  const hasThreshold = typeof threshold === 'number' && Number.isFinite(threshold)
   let maxVal = 0
   let minVal = 0
   for (const row of safeData) {
@@ -202,6 +207,10 @@ export function GenUiChart({
       if (v > maxVal) maxVal = v
       if (v < minVal) minVal = v
     }
+  }
+  if (hasThreshold) {
+    if (threshold > maxVal) maxVal = threshold
+    if (threshold < minVal) minVal = threshold
   }
   if (maxVal === minVal) maxVal = minVal + 1
   const span = maxVal - minVal
@@ -242,7 +251,7 @@ export function GenUiChart({
             return (
               <g key={i}>
                 <line x1={padLeft} y1={y} x2={vbWidth - padRight} y2={y} stroke="currentColor" strokeOpacity={0.1} strokeDasharray={i === 0 ? undefined : '2 3'} />
-                <text x={padLeft - 6} y={y + 3} textAnchor="end" className="fill-muted-foreground text-[9px] font-mono">
+                <text x={padLeft - 5} y={y + 3.5} textAnchor="end" className="fill-muted-foreground text-[10.5px] font-mono">
                   {formatNum(t)}
                 </text>
               </g>
@@ -275,6 +284,7 @@ export function GenUiChart({
                     const y = yOf(val)
                     const h = Math.max(1, Math.abs(baseZeroY - y))
                     const x = padLeft + di * stepX + (stepX - groupW) / 2 + si * (barW + 2)
+                    const exceeded = hasThreshold && val > threshold
                     return (
                       <rect
                         key={s.key}
@@ -285,6 +295,9 @@ export function GenUiChart({
                         rx={2.5}
                         fill={s.color || DEFAULT_PALETTE[si % DEFAULT_PALETTE.length]}
                         fillOpacity={hoverIdx == null || hoverIdx === di ? 0.9 : 0.45}
+                        stroke={exceeded ? 'var(--destructive, #ef4444)' : undefined}
+                        strokeWidth={exceeded ? 1.25 : undefined}
+                        className="transition-all duration-150"
                       />
                     )
                   })}
@@ -334,9 +347,33 @@ export function GenUiChart({
             </>
           )}
 
+          {/* 实时阈值参考线 */}
+          {hasThreshold ? (
+            <g data-testid="gen-ui-chart-threshold">
+              <line
+                x1={padLeft}
+                y1={yOf(threshold)}
+                x2={vbWidth - padRight}
+                y2={yOf(threshold)}
+                stroke="var(--destructive, #ef4444)"
+                strokeWidth={1.5}
+                strokeDasharray="4 3"
+                strokeOpacity={0.85}
+              />
+              <text
+                x={vbWidth - padRight - 2}
+                y={Math.max(padTop + 9, yOf(threshold) - 4)}
+                textAnchor="end"
+                className="fill-destructive text-[10px] font-mono font-semibold"
+              >
+                {thresholdLabel ?? `阈值 ${formatNum(threshold)}`}
+              </text>
+            </g>
+          ) : null}
+
           {/* X 轴标签（多点自动抽稀防重叠） */}
           {safeData.map((row, di) => {
-            const stride = Math.max(1, Math.ceil(safeData.length / 8))
+            const stride = Math.max(1, Math.ceil(safeData.length / 7))
             if (di % stride !== 0 && di !== safeData.length - 1) return null
             const label = String(row[xKey] ?? '')
             return (
@@ -345,9 +382,9 @@ export function GenUiChart({
                 x={xCenter(di)}
                 y={vbHeight - 8}
                 textAnchor="middle"
-                className="fill-muted-foreground text-[9px]"
+                className="fill-muted-foreground text-[11px]"
               >
-                {label.length > 10 ? `${label.slice(0, 9)}…` : label}
+                {label.length > 8 ? `${label.slice(0, 7)}…` : label}
               </text>
             )
           })}

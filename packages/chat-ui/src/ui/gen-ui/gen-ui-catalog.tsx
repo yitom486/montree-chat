@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
   AlertTriangle,
@@ -9,12 +9,15 @@ import {
   CheckCircle2,
   Copy,
   Info,
+  Loader2,
   Minus,
+  RotateCcw,
   Send,
 } from 'lucide-react'
 import { Button } from '../button.js'
 import { cn } from '../cn.js'
 import { GenUiChart, type GenUiChartSeries } from './gen-ui-chart.js'
+import { resolveGenUiValue } from './gen-ui-expr.js'
 import type { GenUiCatalog, GenUiComponentProps } from './gen-ui-types.js'
 
 function str(v: unknown, fallback = ''): string {
@@ -24,7 +27,20 @@ function str(v: unknown, fallback = ''): string {
 }
 
 function num(v: unknown, fallback: number): number {
-  return typeof v === 'number' && Number.isFinite(v) ? v : fallback
+  if (typeof v === 'number' && Number.isFinite(v)) return v
+  if (typeof v === 'string' && v.trim() !== '') {
+    const parsed = Number(v)
+    if (Number.isFinite(parsed)) return parsed
+  }
+  return fallback
+}
+
+function rStr(v: unknown, scope: Record<string, unknown>, fallback = ''): string {
+  return str(resolveGenUiValue(v, scope), fallback)
+}
+
+function rNum(v: unknown, scope: Record<string, unknown>, fallback: number): number {
+  return num(resolveGenUiValue(v, scope), fallback)
 }
 
 function gapClass(gap: unknown): string {
@@ -57,12 +73,12 @@ function GridComp({ props, children }: GenUiComponentProps) {
   const cols = num(props.columns, 2)
   const colClass =
     cols >= 4
-      ? 'grid-cols-1 @sm:grid-cols-2 @lg:grid-cols-4'
+      ? 'grid-cols-1 @md:grid-cols-2 @lg:grid-cols-4'
       : cols === 3
-        ? 'grid-cols-1 @sm:grid-cols-3'
+        ? 'grid-cols-1 @md:grid-cols-3'
         : cols === 1
           ? 'grid-cols-1'
-          : 'grid-cols-1 @sm:grid-cols-2'
+          : 'grid-cols-1 @md:grid-cols-2'
   return <div className={cn('grid min-w-0', colClass, gapClass(props.gap))}>{children}</div>
 }
 
@@ -78,15 +94,19 @@ function CardComp({ props, children }: GenUiComponentProps) {
   )
 }
 
-function TabsComp({ props, childNodes }: GenUiComponentProps) {
+function TabsComp({ props, childNodes, runtime }: GenUiComponentProps) {
+  const fieldId = typeof props.id === 'string' && props.id.trim() ? props.id.trim() : ''
   const rawTabs = Array.isArray(props.tabs) ? props.tabs : []
   const tabs = rawTabs.map((item, idx) => {
     if (typeof item === 'string') return { id: String(idx), label: item }
     const row = (item ?? {}) as Record<string, unknown>
     return { id: str(row.id, String(idx)), label: str(row.label, `标签 ${idx + 1}`) }
   })
-  const [activeIdx, setActiveIdx] = useState(0)
-  const safeIdx = activeIdx < tabs.length ? activeIdx : 0
+  const [localIdx, setLocalIdx] = useState(0)
+  const stateTabId = fieldId ? str(runtime.state[fieldId]) : ''
+  const controlledIdx = stateTabId ? tabs.findIndex((t) => t.id === stateTabId) : -1
+  const rawIdx = controlledIdx >= 0 ? controlledIdx : localIdx
+  const safeIdx = rawIdx < tabs.length ? rawIdx : 0
   if (tabs.length === 0) return <>{childNodes}</>
   return (
     <div className="min-w-0 space-y-2" data-testid="gen-ui-tabs">
@@ -99,9 +119,12 @@ function TabsComp({ props, childNodes }: GenUiComponentProps) {
               type="button"
               role="tab"
               aria-selected={active}
-              onClick={() => setActiveIdx(idx)}
+              onClick={() => {
+                setLocalIdx(idx)
+                if (fieldId) runtime.setField(fieldId, tab.id)
+              }}
               className={cn(
-                'rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer',
+                'cursor-pointer rounded-md px-2.5 py-1 text-[11px] font-medium transition-all active:scale-[0.98] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
                 active
                   ? 'bg-primary text-primary-foreground shadow-2xs'
                   : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground',
@@ -133,8 +156,8 @@ function SeparatorComp({ props }: GenUiComponentProps) {
 
 // ── Typography & Status ──
 
-function TextComp({ props }: GenUiComponentProps) {
-  const content = str(props.content ?? props.text)
+function TextComp({ props, runtime }: GenUiComponentProps) {
+  const content = rStr(props.content ?? props.text, runtime.resolvedState)
   const variant = str(props.variant, 'body')
   return (
     <p
@@ -152,9 +175,9 @@ function TextComp({ props }: GenUiComponentProps) {
   )
 }
 
-function BadgeComp({ props }: GenUiComponentProps) {
-  const label = str(props.label ?? props.text)
-  const tone = str(props.tone, 'neutral')
+function BadgeComp({ props, runtime }: GenUiComponentProps) {
+  const label = rStr(props.label ?? props.text, runtime.resolvedState)
+  const tone = rStr(props.tone, runtime.resolvedState, 'neutral')
   const toneClass =
     tone === 'primary'
       ? 'border-primary/30 bg-primary/10 text-primary'
@@ -172,10 +195,10 @@ function BadgeComp({ props }: GenUiComponentProps) {
   )
 }
 
-function CalloutComp({ props, children }: GenUiComponentProps) {
-  const title = str(props.title)
-  const content = str(props.content ?? props.text)
-  const tone = str(props.tone, 'info')
+function CalloutComp({ props, children, runtime }: GenUiComponentProps) {
+  const title = rStr(props.title, runtime.resolvedState)
+  const content = rStr(props.content ?? props.text, runtime.resolvedState)
+  const tone = rStr(props.tone, runtime.resolvedState, 'info')
   const cfg =
     tone === 'success'
       ? { cls: 'border-emerald-500/30 bg-emerald-500/8 text-emerald-800 dark:text-emerald-300', Icon: CheckCircle2 }
@@ -197,10 +220,13 @@ function CalloutComp({ props, children }: GenUiComponentProps) {
   )
 }
 
-function ProgressComp({ props }: GenUiComponentProps) {
-  const label = str(props.label)
-  const value = num(props.value, 0)
-  const max = Math.max(1, num(props.max, 100))
+function ProgressComp({ props, runtime }: GenUiComponentProps) {
+  const scope = runtime.resolvedState
+  const label = rStr(props.label, scope)
+  const valueFrom = typeof props.valueFrom === 'string' ? props.valueFrom.trim() : ''
+  const rawValue = valueFrom && valueFrom in scope ? scope[valueFrom] : props.value
+  const value = rNum(rawValue, scope, 0)
+  const max = Math.max(1, rNum(props.max, scope, 100))
   const pct = Math.min(100, Math.max(0, (value / max) * 100))
   return (
     <div className="min-w-0 space-y-1">
@@ -221,12 +247,15 @@ function ProgressComp({ props }: GenUiComponentProps) {
 
 // ── Data & Visualization ──
 
-function MetricComp({ props }: GenUiComponentProps) {
-  const label = str(props.label)
-  const value = str(props.value)
-  const delta = str(props.delta ?? props.change)
-  const hint = str(props.hint)
-  const trend = str(props.trend, 'neutral')
+function MetricComp({ props, runtime }: GenUiComponentProps) {
+  const scope = runtime.resolvedState
+  const label = rStr(props.label, scope)
+  const valueFrom = typeof props.valueFrom === 'string' ? props.valueFrom.trim() : ''
+  const rawValue = valueFrom && valueFrom in scope ? scope[valueFrom] : props.value
+  const value = rStr(rawValue, scope)
+  const delta = rStr(props.delta ?? props.change, scope)
+  const hint = rStr(props.hint, scope)
+  const trend = rStr(props.trend, scope, 'neutral')
   const trendCls =
     trend === 'up'
       ? 'text-emerald-600 dark:text-emerald-400'
@@ -250,9 +279,26 @@ function MetricComp({ props }: GenUiComponentProps) {
   )
 }
 
-function TableComp({ props }: GenUiComponentProps) {
+function TableComp({ props, runtime }: GenUiComponentProps) {
+  const scope = runtime.resolvedState
   const rawCols = Array.isArray(props.columns) ? props.columns : []
-  const rawRows = Array.isArray(props.rows) ? (props.rows as Array<Record<string, unknown>>) : []
+  const rawRowsInput = Array.isArray(props.rows) ? (props.rows as Array<Record<string, unknown>>) : []
+  const rawRows = useMemo(
+    () =>
+      rawRowsInput.map((row) => {
+        if (!row || typeof row !== 'object') return row
+        let changed = false
+        const out: Record<string, unknown> = { ...row }
+        for (const [k, v] of Object.entries(row)) {
+          if (typeof v === 'string' && v.includes('{{')) {
+            out[k] = resolveGenUiValue(v, scope)
+            changed = true
+          }
+        }
+        return changed ? out : row
+      }),
+    [rawRowsInput, scope],
+  )
   const columns = useMemo(() => {
     if (rawCols.length > 0) {
       return rawCols.map((c) => {
@@ -285,7 +331,7 @@ function TableComp({ props }: GenUiComponentProps) {
     return copy
   }, [rawRows, sort])
 
-  const caption = str(props.caption)
+  const caption = rStr(props.caption, scope)
   if (columns.length === 0) return null
 
   return (
@@ -332,16 +378,41 @@ function TableComp({ props }: GenUiComponentProps) {
   )
 }
 
-function ChartComp({ props }: GenUiComponentProps) {
-  const data = Array.isArray(props.data) ? (props.data as Array<Record<string, unknown>>) : []
+function ChartComp({ props, runtime }: GenUiComponentProps) {
+  const scope = runtime.resolvedState
+  const rawData = Array.isArray(props.data) ? (props.data as Array<Record<string, unknown>>) : []
+  const data = useMemo(
+    () =>
+      rawData.map((row) => {
+        if (!row || typeof row !== 'object') return row
+        let changed = false
+        const out: Record<string, unknown> = { ...row }
+        for (const [k, v] of Object.entries(row)) {
+          if (typeof v === 'string' && v.includes('{{')) {
+            out[k] = resolveGenUiValue(v, scope)
+            changed = true
+          }
+        }
+        return changed ? out : row
+      }),
+    [rawData, scope],
+  )
   const series = Array.isArray(props.series) ? (props.series as GenUiChartSeries[]) : undefined
+  const thresholdKey = typeof props.thresholdKey === 'string' ? props.thresholdKey.trim() : ''
+  const rawThreshold = thresholdKey && thresholdKey in scope ? scope[thresholdKey] : resolveGenUiValue(props.threshold, scope)
+  const thresholdNum = num(rawThreshold, Number.NaN)
+  const threshold = Number.isFinite(thresholdNum) ? thresholdNum : undefined
+  const thresholdLabel = rStr(props.thresholdLabel, scope) || undefined
+
   return (
     <GenUiChart
       chartType={str(props.chartType ?? props.kind, 'bar')}
-      title={str(props.title) || undefined}
+      title={rStr(props.title, scope) || undefined}
       data={data}
       xKey={str(props.xKey) || undefined}
       series={series}
+      threshold={threshold}
+      thresholdLabel={thresholdLabel}
       height={typeof props.height === 'number' ? props.height : undefined}
     />
   )
@@ -441,7 +512,7 @@ function SelectComp({ id: elId, props, runtime }: GenUiComponentProps) {
               title={opt.description ?? opt.label}
               onClick={() => toggle(opt.value)}
               className={cn(
-                'inline-flex min-h-7 max-w-full cursor-pointer items-center truncate rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors',
+                'inline-flex min-h-7 max-w-full cursor-pointer items-center truncate rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-all active:scale-[0.98] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
                 active
                   ? 'border-primary/60 bg-primary/12 text-primary'
                   : 'border-border/60 bg-background/80 text-muted-foreground hover:border-border hover:text-foreground',
@@ -529,6 +600,7 @@ function ChecklistComp({ id: elId, props, runtime }: GenUiComponentProps) {
     const next = checked.includes(itemId) ? checked.filter((x) => x !== itemId) : [...checked, itemId]
     runtime.setField(fieldId, next)
   }
+  const useStrike = props.strikethrough === true
   return (
     <div className="min-w-0 space-y-1.5" data-testid="gen-ui-checklist">
       {label ? (
@@ -543,7 +615,10 @@ function ChecklistComp({ id: elId, props, runtime }: GenUiComponentProps) {
           return (
             <label
               key={item.id}
-              className="flex cursor-pointer items-start gap-2 rounded-md px-1.5 py-1 text-xs hover:bg-muted/40"
+              className={cn(
+                'flex cursor-pointer items-start gap-2 rounded-md px-1.5 py-1 text-xs transition-colors',
+                isChecked && !useStrike ? 'bg-primary/8 ring-1 ring-primary/25' : 'hover:bg-muted/40',
+              )}
             >
               <input
                 type="checkbox"
@@ -552,7 +627,16 @@ function ChecklistComp({ id: elId, props, runtime }: GenUiComponentProps) {
                 className="mt-0.5 size-3.5 shrink-0 accent-primary"
               />
               <span className="min-w-0 flex-1">
-                <span className={cn('block text-foreground/90', isChecked ? 'line-through text-muted-foreground' : '')}>
+                <span
+                  className={cn(
+                    'block transition-colors',
+                    isChecked
+                      ? useStrike
+                        ? 'line-through text-muted-foreground'
+                        : 'font-medium text-foreground'
+                      : 'text-foreground/90',
+                  )}
+                >
                   {item.label}
                 </span>
                 {item.note ? <span className="block text-[10px] text-muted-foreground">{item.note}</span> : null}
@@ -565,10 +649,17 @@ function ChecklistComp({ id: elId, props, runtime }: GenUiComponentProps) {
   )
 }
 
-function ButtonComp({ props, runtime }: GenUiComponentProps) {
+function ButtonComp({ id, props, runtime }: GenUiComponentProps) {
   const label = str(props.label, '确认')
-  const action = str(props.action, 'submit')
-  const variantRaw = str(props.variant, action === 'submit' ? 'primary' : 'outline')
+  const action = str(props.action, 'submit').trim() || 'submit'
+  const isLocalAction =
+    action === 'copy' ||
+    action === 'reset' ||
+    action === 'setState' ||
+    action === 'set-state' ||
+    action === 'preset'
+  const isSubmitAction = action === 'submit' || (!isLocalAction && !runtime.triggerAction)
+  const variantRaw = str(props.variant, isSubmitAction ? 'primary' : 'outline')
   const variant =
     variantRaw === 'primary'
       ? 'default'
@@ -578,35 +669,95 @@ function ButtonComp({ props, runtime }: GenUiComponentProps) {
           ? 'ghost'
           : 'outline'
   const payload = typeof props.payload === 'object' && props.payload !== null ? (props.payload as Record<string, unknown>) : undefined
-  const [copied, setCopied] = useState(false)
+  const [feedback, setFeedback] = useState<string | null>(null)
+  const feedbackTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current !== null) {
+        window.clearTimeout(feedbackTimerRef.current)
+      }
+    }
+  }, [])
+
+  const flashFeedback = (text: string, ms = 1200) => {
+    setFeedback(text)
+    if (feedbackTimerRef.current !== null) {
+      window.clearTimeout(feedbackTimerRef.current)
+    }
+    feedbackTimerRef.current = window.setTimeout(() => {
+      feedbackTimerRef.current = null
+      setFeedback(null)
+    }, ms)
+  }
 
   const handleClick = () => {
     if (action === 'copy') {
       const text = str(props.text ?? payload?.text ?? JSON.stringify(runtime.state, null, 2))
       void navigator.clipboard?.writeText(text).then(() => {
-        setCopied(true)
-        setTimeout(() => setCopied(false), 1500)
+        flashFeedback('已复制', 1500)
       }).catch(() => {})
       return
     }
-    if (action === 'submit') {
-      runtime.submit(payload, label)
+    if (action === 'reset') {
+      runtime.resetState()
+      flashFeedback('已重置')
       return
     }
-    runtime.triggerAction?.(action, payload)
+    if (action === 'setState' || action === 'set-state' || action === 'preset') {
+      if (payload) {
+        runtime.patchState(payload)
+        flashFeedback('已应用')
+      }
+      return
+    }
+    if (action === 'submit') {
+      runtime.submit(payload, label, id)
+      return
+    }
+    if (runtime.triggerAction) {
+      runtime.triggerAction(action, payload)
+      flashFeedback('已触发')
+      return
+    }
+    // 未显式注入 triggerAction 时，回退为结构化提交，避免模型生成的自定义 action 按钮出现无响应死按钮。
+    runtime.submit({ action, ...(payload ?? {}) }, label, id)
   }
+
+  const isThisSubmitting = isSubmitAction && runtime.submitting && runtime.submittingButtonId === id
+  const isThisSubmitted = isSubmitAction && !runtime.submitting && runtime.submittedButtonId === id
+  const titleText =
+    isSubmitAction && runtime.prompting
+      ? '助手回复中，请稍候'
+      : isSubmitAction && runtime.disabled && !runtime.submitting
+        ? '当前视图仅展示'
+        : label
 
   return (
     <Button
       type="button"
       size="sm"
       variant={variant}
-      disabled={action === 'submit' && runtime.disabled}
+      disabled={isSubmitAction && runtime.disabled}
+      aria-busy={isThisSubmitting || undefined}
+      data-testid="gen-ui-button"
+      data-action={action}
+      title={titleText}
       onClick={handleClick}
       className="h-7 gap-1 px-2.5 text-[11px]"
     >
-      {action === 'submit' ? <Send className="size-3" /> : action === 'copy' ? (copied ? <Check className="size-3 text-emerald-500" /> : <Copy className="size-3" />) : null}
-      <span>{action === 'copy' && copied ? '已复制' : label}</span>
+      {isThisSubmitting ? (
+        <Loader2 className="size-3 animate-spin motion-reduce:animate-none" />
+      ) : isThisSubmitted || feedback ? (
+        <Check className="size-3 text-emerald-500" />
+      ) : isSubmitAction ? (
+        <Send className="size-3" />
+      ) : action === 'copy' ? (
+        <Copy className="size-3" />
+      ) : action === 'reset' ? (
+        <RotateCcw className="size-3" />
+      ) : null}
+      <span>{isThisSubmitting ? '发送中…' : isThisSubmitted ? '已提交' : feedback ?? label}</span>
     </Button>
   )
 }

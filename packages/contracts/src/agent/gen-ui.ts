@@ -14,6 +14,8 @@ export const GEN_UI_MAX_DEPTH = 14
 export const GEN_UI_MAX_ID_CHARS = 80
 export const GEN_UI_MAX_TEXT_CHARS = 8000
 export const GEN_UI_MAX_SUBMIT_BYTES = 8 * 1024
+export const GEN_UI_MAX_COMPUTED = 32
+export const GEN_UI_MAX_EXPR_CHARS = 400
 
 export const GEN_UI_BUILTIN_TYPES = [
   'Stack',
@@ -46,6 +48,8 @@ export interface GenUiElement {
   props?: Record<string, unknown>
   /** 子元素 ID 列表（指向 `elements` 中的键） */
   children?: string[]
+  /** 可选本地条件显隐表达式（在 0ms 内基于 state/computed 实时求值） */
+  visibleWhen?: string
 }
 
 export interface GenUiSpec {
@@ -53,6 +57,8 @@ export interface GenUiSpec {
   elements: Record<string, GenUiElement>
   /** 交互控件初始状态（按控件 id 索引） */
   state?: Record<string, unknown>
+  /** 可选本地 0ms 衍生计算表达式映射（随控件交互实时重算，无需请求大模型） */
+  computed?: Record<string, string>
 }
 
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
@@ -136,6 +142,10 @@ export function normalizeGenUiSpec(
     const type = typeof rawEl.type === 'string' ? rawEl.type.trim() : ''
     if (!type || type.length > GEN_UI_MAX_ID_CHARS || FORBIDDEN_KEYS.has(type)) continue
     const props = sanitizeRecord(rawEl.props)
+    const visibleWhen =
+      typeof rawEl.visibleWhen === 'string' && rawEl.visibleWhen.trim()
+        ? rawEl.visibleWhen.trim().slice(0, GEN_UI_MAX_EXPR_CHARS)
+        : undefined
     const children = Array.isArray(rawEl.children)
       ? rawEl.children
           .filter((c): c is string => typeof c === 'string' && c.trim().length > 0 && !FORBIDDEN_KEYS.has(c.trim()))
@@ -145,6 +155,7 @@ export function normalizeGenUiSpec(
       type,
       ...(props && Object.keys(props).length > 0 ? { props } : {}),
       ...(children && children.length > 0 ? { children } : {}),
+      ...(visibleWhen ? { visibleWhen } : {}),
     }
   }
 
@@ -176,10 +187,29 @@ export function normalizeGenUiSpec(
   if (treeErr) return { ok: false, error: treeErr }
 
   const state = sanitizeRecord(raw.state)
+  let computed: Record<string, string> | undefined
+  if (isPlainObject(raw.computed)) {
+    const cleanedComputed: Record<string, string> = {}
+    let count = 0
+    for (const [rawKey, rawExpr] of Object.entries(raw.computed)) {
+      if (count >= GEN_UI_MAX_COMPUTED) break
+      const key = rawKey.trim()
+      if (!key || key.length > GEN_UI_MAX_ID_CHARS || FORBIDDEN_KEYS.has(key)) continue
+      if (typeof rawExpr !== 'string') continue
+      const expr = rawExpr.trim()
+      if (!expr) continue
+      cleanedComputed[key] = expr.slice(0, GEN_UI_MAX_EXPR_CHARS)
+      count += 1
+    }
+    if (Object.keys(cleanedComputed).length > 0) {
+      computed = cleanedComputed
+    }
+  }
   const spec: GenUiSpec = {
     root,
     elements,
     ...(state && Object.keys(state).length > 0 ? { state } : {}),
+    ...(computed ? { computed } : {}),
   }
 
   if (utf8Bytes(JSON.stringify(spec)) > GEN_UI_MAX_BYTES) {
@@ -193,13 +223,15 @@ export function normalizeGenUiSpec(
  * 任意集成 `@yitom/chat-ui` 的 MCP 服务端均可直接复用注册 `render_ui` / `montree_render_ui`。
  */
 export const GEN_UI_TOOL_DESCRIPTION = [
-  '在聊天中直接渲染原生主题的交互式声明式 UI 卡片（仪表盘、对比表、图表、时间轴、清单、参数表单等；纯展示，不改文件，不依赖已打开文档）。',
-  '传入扁平元素表 `{ title, summary?, root, elements, state? }`，每个 element 为 `{ type, props?, children? }`，children 为子元素 ID 数组。',
+  '在聊天中直接渲染原生主题的交互式声明式 UI 卡片（仪表盘、对比表、图表、时间轴、清单、实时推演面板等；纯展示，不改文件，不依赖已打开文档）。',
+  '传入扁平元素表 `{ title, summary?, root, elements, state?, computed? }`，每个 element 为 `{ type, props?, children?, visibleWhen? }`，children 为子元素 ID 数组。',
+  '本地 0ms 实时联动（拖动滑块/勾选/切换选项瞬间更新数值、图表与告警，无需请求模型）：',
+  '- 在 `computed` 中定义衍生表达式（支持 `+ - * / % < <= > >= == != && || ! ?:` 与 `has(arr,v)/count(arr)/sum/min/max/clamp/round/abs/if`），在 `Text`/`Metric`/`Progress`/`Badge`/`Callout`/`Table.rows`/`Chart.data` 中用 `{{expr}}` 插值，在任意元素用 `visibleWhen` 控制条件显隐。',
   '内置组件类型与常用 props：',
-  '- 布局：Stack({ direction?: "vertical"|"horizontal", gap?: "sm"|"md"|"lg", wrap?: boolean })、Grid({ columns?: 2|3|4, gap?: "sm"|"md"|"lg" })、Card({ title?, description? })、Tabs({ tabs: [{ id, label }] }, children 与 tabs 顺序对应)、Separator({ label? })',
-  '- 展示：Text({ content, variant?: "title"|"subtitle"|"body"|"muted"|"caption" })、Badge({ label, tone?: "neutral"|"primary"|"success"|"warning"|"danger" })、Callout({ title?, content, tone?: "info"|"success"|"warning"|"danger" })、Progress({ label?, value, max?: 100 })、Metric({ label, value, delta?, trend?: "up"|"down"|"neutral", hint? })',
-  '- 数据：Table({ columns: [{ key, label, align?: "left"|"right" }], rows: [Record<string, string|number>], sortable?: boolean })、Chart({ chartType: "bar"|"line"|"area"|"pie"|"donut", title?, data: [Record<string, string|number>], xKey?: string, series: [{ key, label?, color? }], height?: number })、Timeline({ items: [{ title, time?, subtitle?, description?, status?: "done"|"active"|"pending" }] })、CodeBlock({ code, language?, title? })',
-  '- 交互：Select({ id, label?, options: [{ value, label, description? }], multi?: boolean, defaultValue? })、Slider({ id, label?, min, max, step?, defaultValue?, unit? })、Input({ id, label?, placeholder?, defaultValue?, multiline?: boolean })、Checklist({ id, label?, items: [{ id, label, checked?, note? }] })、Button({ label, action?: "submit"|"copy", payload?, variant?: "primary"|"secondary"|"outline"|"ghost" })',
+  '- 布局：Stack({ direction?: "vertical"|"horizontal", gap?: "sm"|"md"|"lg", wrap?: boolean })、Grid({ columns?: 2|3|4, gap?: "sm"|"md"|"lg" })、Card({ title?, description? })、Tabs({ id?, tabs: [{ id, label }] }, children 与 tabs 顺序对应)、Separator({ label? })',
+  '- 展示：Text({ content, variant?: "title"|"subtitle"|"body"|"muted"|"caption" })、Badge({ label, tone?: "neutral"|"primary"|"success"|"warning"|"danger" })、Callout({ title?, content, tone?: "info"|"success"|"warning"|"danger" })、Progress({ label?, value, valueFrom?, max?: 100 })、Metric({ label, value, valueFrom?, delta?, trend?: "up"|"down"|"neutral", hint? })',
+  '- 数据：Table({ columns: [{ key, label, align?: "left"|"right" }], rows: [Record<string, string|number>], sortable?: boolean })、Chart({ chartType: "bar"|"line"|"area"|"pie"|"donut", title?, data: [Record<string, string|number>], xKey?: string, series: [{ key, label?, color? }], threshold?: number|string, thresholdKey?: string, thresholdLabel?: string, height?: number })、Timeline({ items: [{ title, time?, subtitle?, description?, status?: "done"|"active"|"pending" }] })、CodeBlock({ code, language?, title? })',
+  '- 交互：Select({ id, label?, options: [{ value, label, description? }], multi?: boolean, defaultValue? })、Slider({ id, label?, min, max, step?, defaultValue?, unit? })、Input({ id, label?, placeholder?, defaultValue?, multiline?: boolean })、Checklist({ id, label?, strikethrough?: boolean, items: [{ id, label, checked?, note? }] })、Button({ label, action?: "submit"|"copy"|"reset"|"setState", payload?, variant?: "primary"|"secondary"|"outline"|"ghost" })',
 ].join('\n')
 
 export const GEN_UI_TOOL_INPUT_SCHEMA = {
@@ -210,18 +242,24 @@ export const GEN_UI_TOOL_INPUT_SCHEMA = {
     root: { type: 'string', maxLength: 80, description: '根元素 ID（必须在 elements 中存在）' },
     elements: {
       type: 'object',
-      description: '扁平元素映射表：{ [id]: { type, props?, children?: string[] } }',
+      description: '扁平元素映射表：{ [id]: { type, props?, children?: string[], visibleWhen?: string } }',
       additionalProperties: {
         type: 'object',
         properties: {
           type: { type: 'string', maxLength: 80 },
           props: { type: 'object' },
           children: { type: 'array', items: { type: 'string', maxLength: 80 } },
+          visibleWhen: { type: 'string', maxLength: 400, description: '可选本地条件显隐表达式（如 "p95 > threshold"）' },
         },
         required: ['type'],
       },
     },
     state: { type: 'object', description: '可选初始交互状态（按控件 id 映射）' },
+    computed: {
+      type: 'object',
+      description: '可选本地 0ms 实时衍生计算映射：{ [key]: "expr" }，支持算术/比较/逻辑/三元及 has/count/sum/min/max/clamp/round/abs/if',
+      additionalProperties: { type: 'string', maxLength: 400 },
+    },
     submitLabel: { type: 'string', maxLength: 120, description: '可选默认提交按钮文案' },
   },
   required: ['title', 'root', 'elements'],

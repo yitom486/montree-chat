@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArtifactZoomSurface } from './artifact-zoom-surface.js'
 import { BeuiAgentProgress } from './BeuiAgentProgress.js'
-import { Code2, Download, RotateCcw } from 'lucide-react'
+import { Code2, Download, Loader2, RotateCcw } from 'lucide-react'
 import { Button } from './button.js'
 import { ArtifactFrame, newArtifactMountId, type ThemeTransitionTarget } from './artifact-frame.js'
 import {
@@ -342,7 +342,7 @@ export function ReactArtifactCard({ result, threadId, prompting, onSubmit, toolS
         <p className="font-medium">{draft.kind === 'repair' ? '待发送的修复请求' : '界面请求继续分析'}</p>
         <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{draft.text}</p>
         <div className="flex flex-wrap gap-2">
-          <Button type="button" size="sm" disabled={Boolean(prompting) || sending || !onSubmit || !threadId || (draft.kind === 'analysis' && status !== 'ready')} onClick={() => { void confirmSubmit() }}>{sending ? '正在处理…' : '确认发送给 Agent'}</Button>
+          <Button type="button" size="sm" disabled={Boolean(prompting) || sending || !onSubmit || !threadId || (draft.kind === 'analysis' && status !== 'ready')} aria-busy={sending || undefined} onClick={() => { void confirmSubmit() }}>{sending ? <><Loader2 className="size-3 animate-spin motion-reduce:animate-none" />正在处理…</> : '确认发送给 Agent'}</Button>
           <Button type="button" size="sm" variant="outline" disabled={sending} onClick={clearDraft}>取消</Button>
         </div>
         {sendError ? <p role="alert" className="text-destructive">{sendError}</p> : null}

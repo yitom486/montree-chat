@@ -126,4 +126,46 @@ describe('ChatComposer 输入区', () => {
     })
     expect(onSubmit).toHaveBeenCalledWith('补充一句')
   })
+
+  it('支持 / 斜杠命令筛选与回车填充，以及运行中 onSteer 中途引导', async () => {
+    const onSubmit = vi.fn()
+    const onSteer = vi.fn()
+    const commands = [
+      { name: 'review', description: '代码审查' },
+      { name: 'plan', description: '生成计划' },
+    ]
+    function RichHarness() {
+      const [value, setValue] = useState('')
+      return createElement(ChatComposer, {
+        value,
+        onValueChange: setValue,
+        onSubmit,
+        onSteer,
+        commands,
+        running: true,
+        onStop: () => {},
+      })
+    }
+    await act(async () => {
+      root.render(createElement(RichHarness))
+    })
+    await type('/rev')
+    const listbox = container.querySelector('[role="listbox"]')
+    expect(listbox?.textContent).toContain('/review')
+    expect(listbox?.textContent).not.toContain('/plan')
+
+    await act(async () => {
+      press('Enter')
+    })
+    expect(textarea().value).toBe('/review ')
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(onSteer).not.toHaveBeenCalled()
+
+    await type('请重点看安全边界')
+    await act(async () => {
+      press('Enter')
+    })
+    expect(onSteer).toHaveBeenCalledWith('请重点看安全边界')
+    expect(textarea().value).toBe('')
+  })
 })

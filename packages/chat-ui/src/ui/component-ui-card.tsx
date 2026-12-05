@@ -1,10 +1,10 @@
 // 自 `apps/desktop/src/components/agent/generative/ComponentUiCard.tsx` 整搬（M3d present 批，pure）：
 // `ArtifactZoomSurface` 改同包相对 `./artifact-zoom-surface`，`cn` 改 `./cn`，
 // `Button` 改包内 `./button`，`result-card` 改 `./result-card`；contracts/`@assistant-ui/react` 保留；余逐字。
-import { createContext, useContext, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { Component } from 'react'
 import { ArtifactZoomSurface } from './artifact-zoom-surface.js'
-import { ArrowRight, Send } from 'lucide-react'
+import { ArrowRight, Check, Loader2, Send } from 'lucide-react'
 import { GenerativeUIRender } from '@assistant-ui/react'
 import { cn } from './cn.js'
 import { Button } from './button.js'
@@ -41,6 +41,8 @@ const InteractionContext = createContext<{
   result: PresentComponentUi
   selections: SelectionState
   disabled: boolean
+  submitting: boolean
+  submitted: boolean
   canSubmit: boolean
   submit: () => void
   setSingle: (id: string, value: string) => void
@@ -169,7 +171,17 @@ export function ComponentUiCard({ result, threadId, prompting, onSubmit, onLocat
   const optionLabels = useMemo(() => collectSelectOptions(result.ui.root), [result.ui])
   const submittingRef = useRef(false)
   const [submitting, setSubmitting] = useState(false)
+  const [submitted, setSubmitted] = useState(false)
+  const submittedTimerRef = useRef<number | null>(null)
   const [submitError, setSubmitError] = useState<string | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (submittedTimerRef.current !== null) {
+        window.clearTimeout(submittedTimerRef.current)
+      }
+    }
+  }, [])
 
   const setSingle = (id: string, value: string) =>
     setSelections((prev) => ({ ...prev, [id]: value }))
@@ -189,9 +201,19 @@ export function ComponentUiCard({ result, threadId, prompting, onSubmit, onLocat
     setSubmitError(null)
     submittingRef.current = true
     setSubmitting(true)
+    setSubmitted(false)
+    if (submittedTimerRef.current !== null) {
+      window.clearTimeout(submittedTimerRef.current)
+      submittedTimerRef.current = null
+    }
     const { displayText, promptText } = buildGenerativeSubmitTexts(result, selections, optionLabels)
     try {
       await onSubmit({ resultId: result.id, threadId, title: result.title, selections, displayText, promptText })
+      setSubmitted(true)
+      submittedTimerRef.current = window.setTimeout(() => {
+        submittedTimerRef.current = null
+        setSubmitted(false)
+      }, 1800)
     } catch {
       setSubmitError('提交失败，请重试')
     } finally {
@@ -271,7 +293,7 @@ export function ComponentUiCard({ result, threadId, prompting, onSubmit, onLocat
       )
     }
     const GxButton: ComponentType<{ label: string; action: string; variant?: string; chapterKey?: string; excerpt?: string }> = ({ label, action, variant, chapterKey, excerpt }) => {
-      const { result, locate: onLocateChapter, disabled, canSubmit, submit } = useContext(InteractionContext)
+      const { result, locate: onLocateChapter, disabled, submitting, submitted, canSubmit, submit } = useContext(InteractionContext)
       if (action === 'locate') {
         const flatIndex = result.chapters.find(chapter => chapter.key === chapterKey)?.flatIndex
         if (typeof flatIndex !== 'number') {
@@ -297,11 +319,18 @@ export function ComponentUiCard({ result, threadId, prompting, onSubmit, onLocat
           variant={variant === 'secondary' ? 'secondary' : variant === 'outline' ? 'outline' : 'default'}
           className="min-h-11 px-3 text-xs"
           disabled={disabled || !canSubmit}
+          aria-busy={submitting || undefined}
           title={disabled ? '上一轮还没结束，请稍候' : label}
           onClick={submit}
         >
-          <Send className="size-3.5" />
-          {label}
+          {submitting ? (
+            <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
+          ) : submitted ? (
+            <Check className="size-3.5" />
+          ) : (
+            <Send className="size-3.5" />
+          )}
+          {submitting ? '发送中…' : submitted ? '已提交' : label}
         </Button>
       )
     }
@@ -360,7 +389,7 @@ export function ComponentUiCard({ result, threadId, prompting, onSubmit, onLocat
         <ArtifactZoomSurface title={result.title}>
         {submitError ? <p role="alert" className="text-xs text-destructive">{submitError}</p> : null}
         <ComponentUiErrorBoundary>
-          <InteractionContext.Provider value={{ result, selections, disabled: Boolean(prompting) || submitting, canSubmit: Boolean(onSubmit), submit: () => { void handleSubmit() }, setSingle, toggleMulti, locate: onLocateChapter }}>
+          <InteractionContext.Provider value={{ result, selections, disabled: Boolean(prompting) || submitting, submitting, submitted, canSubmit: Boolean(onSubmit), submit: () => { void handleSubmit() }, setSingle, toggleMulti, locate: onLocateChapter }}>
           <GenerativeUIRender
             spec={result.ui as unknown as Parameters<typeof GenerativeUIRender>[0]['spec']}
             components={components as unknown as Parameters<typeof GenerativeUIRender>[0]['components']}

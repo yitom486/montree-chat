@@ -7,9 +7,16 @@ export type GenUiState = Record<string, unknown>
 export interface GenUiRuntimeContext {
   result: PresentGenUi
   state: GenUiState
+  resolvedState: GenUiState
   disabled: boolean
+  prompting: boolean
+  submitting: boolean
+  submittingButtonId: string | null
+  submittedButtonId: string | null
   setField: (id: string, value: unknown) => void
-  submit: (payload?: Record<string, unknown>, buttonLabel?: string) => void
+  resetState: () => void
+  patchState: (patch: Record<string, unknown>) => void
+  submit: (payload?: Record<string, unknown>, buttonLabel?: string, buttonId?: string) => void
   triggerAction?: (action: string, payload?: Record<string, unknown>) => void
 }
 

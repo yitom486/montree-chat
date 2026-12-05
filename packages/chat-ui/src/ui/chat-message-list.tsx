@@ -480,7 +480,7 @@ export const ChatMessageList = memo(function ChatMessageList(
             <div
               ref={setContentRef}
               data-acp-probe="message-list"
-              className={cn('flex flex-col gap-3 min-w-0 max-w-full', AGENT_CHAT_COL_CLASS)}
+              className={cn('flex flex-col gap-3 min-w-0 max-w-full pb-8', AGENT_CHAT_COL_CLASS)}
             >
               {messages.length === 0 && emptyState ? <>{emptyState}</> : null}
 
@@ -582,17 +582,17 @@ export const ChatMessageList = memo(function ChatMessageList(
               <div ref={bottomRefProp} />
             </div>
 
-            <ThreadPrimitive.ViewportFooter className="sticky bottom-0 z-10 flex justify-center pointer-events-none h-0 overflow-visible">
+            <ThreadPrimitive.ViewportFooter className="sticky bottom-0 z-10 flex justify-end pr-3 pointer-events-none h-0 overflow-visible">
               <ThreadPrimitive.ScrollToBottom asChild>
                 <button
                   type="button"
                   aria-label="回到底部"
                   title="回到底部"
                   onClick={handleScrollToBottom}
-                  className="absolute bottom-3 pointer-events-auto flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-border bg-card/90 backdrop-blur text-xs text-muted-foreground hover:text-primary hover:border-primary/40 shadow-md transition-all cursor-pointer disabled:invisible disabled:pointer-events-none"
+                  className="absolute right-3 bottom-2.5 pointer-events-auto flex size-8 items-center justify-center rounded-full border border-border/80 bg-card/95 backdrop-blur text-muted-foreground hover:text-primary hover:border-primary/40 shadow-md transition-all active:scale-95 cursor-pointer disabled:invisible disabled:pointer-events-none"
                 >
-                  <ArrowDown className="size-3.5" />
-                  回到底部
+                  <ArrowDown className="size-4" />
+                  <span className="sr-only">回到底部</span>
                 </button>
               </ThreadPrimitive.ScrollToBottom>
             </ThreadPrimitive.ViewportFooter>

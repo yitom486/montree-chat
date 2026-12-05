@@ -361,7 +361,12 @@ export function buildGenUiPresentResult(
   const submitLabel = asOptionalText(args.submitLabel, PRESENT_MAX_TITLE_CHARS)
   const specSource = isRecord(args.spec)
     ? args.spec
-    : { root: args.root, elements: args.elements, state: args.state }
+    : {
+        root: args.root,
+        elements: args.elements,
+        state: args.state,
+        ...(args.computed !== undefined ? { computed: args.computed } : {}),
+      }
   const normalized = normalizeGenUiSpec(specSource)
   if (!normalized.ok) return normalized
 
