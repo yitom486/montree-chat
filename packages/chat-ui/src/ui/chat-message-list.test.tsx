@@ -60,6 +60,7 @@ describe('ChatMessageList 通用列表', () => {
     getCopyText?: React.ComponentProps<typeof ChatMessageList>['getCopyText']
     renderMarkdown?: React.ComponentProps<typeof ChatMessageList>['renderMarkdown']
     transformMarkdownChildren?: React.ComponentProps<typeof ChatMessageList>['transformMarkdownChildren']
+    renderBusinessResult?: React.ComponentProps<typeof ChatMessageList>['renderBusinessResult']
   } = {}) {
     await act(async () => {
       root.render(
@@ -76,6 +77,7 @@ describe('ChatMessageList 通用列表', () => {
           getCopyText: props.getCopyText,
           renderMarkdown: props.renderMarkdown,
           transformMarkdownChildren: props.transformMarkdownChildren,
+          renderBusinessResult: props.renderBusinessResult,
         }),
       )
     })
@@ -383,5 +385,41 @@ describe('ChatMessageList 通用列表', () => {
       copyButtons[0]!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     expect(writeText).toHaveBeenCalledWith('自定义:普通回复')
+  })
+
+  it('未写 montree-present 围栏的展示结果自动归入主回答，原工具调用折叠进工作记录', async () => {
+    const presentJson = JSON.stringify({
+      schemaVersion: 1,
+      kind: 'html-artifact',
+      id: 'present-auto-1',
+      title: '自动归位流程图',
+      html: '<p>diagram</p>',
+    })
+    const msgs: ChatMessage[] = [
+      { id: 'u-auto', role: 'user', text: '画一个流程图', createdAt: 10 },
+      {
+        id: 't-auto',
+        role: 'tool',
+        toolCallId: 'tc-auto-1',
+        toolTitle: 'montree_present',
+        toolStatus: 'completed',
+        toolContentText: presentJson,
+        text: presentJson,
+        createdAt: 20,
+      },
+      { id: 'a-auto', role: 'agent', text: '这是你要的流程说明。', createdAt: 30 },
+    ]
+    await renderList({
+      messages: msgs,
+      renderMarkdown: ({ text }) => createElement('div', null, text),
+      renderBusinessResult: (m) => createElement('div', { 'data-testid': 'rendered-present' }, m.presentResult?.title ?? m.id),
+    })
+
+    const autoSlots = container.querySelectorAll('[data-testid="inline-present-auto"] [data-testid="rendered-present"]')
+    expect(autoSlots).toHaveLength(1)
+    expect(autoSlots[0]?.textContent).toBe('自动归位流程图')
+    // 原工具位置不再留独立结果卡，直接折叠进工作记录
+    expect(container.querySelectorAll('[data-acp-probe="result"]')).toHaveLength(0)
+    expect(container.querySelectorAll('[data-acp-probe="activity"]')).toHaveLength(1)
   })
 })

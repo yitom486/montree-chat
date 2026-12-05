@@ -4,6 +4,12 @@
 
 ## [未发布]
 
+## [0.2.3] - 2026-12-05
+
+- **contracts & chat-ui · 新增 6 类非 BI 原生 GenUI 组件与安全行内格式**：`GEN_UI_BUILTIN_TYPES` 扩展至 25 种，新增 `Stepper`（交互式分步演进）、`Accordion`（折叠深挖）、`FlipCard`（知识翻卡）、`Diagram`（卡片内原生 Mermaid 图解，经 `ChatUiContext.renderMermaid` / `GenUiCard.renderMermaid` 注入宿主渲染器）、`Switch`（布尔开关）与 `KeyValue`（键值对照网格）；`Text` 等组件文本支持安全的行内 `**粗体**`、`*斜体*` 与 `` `行内代码` ``；精简并重塑 GenUI 工具与图解指南描述，解除图表导向限制。
+- **chat-core & chat-ui · 展示结果自动归入主回答与防吞解析**：`planInlinePresent` 自动将同一回合内未写 `montree-present` 围栏的 `MontreePresentResult` 归入已完成的主回答气泡（`inline-present-auto`），并将对应工具调用折叠进「工作记录」避免回答外残留重复卡片；支持 `montree-present` 围栏直接嵌入 `diagramId`；`classifyToolResultKind`、`enrichToolMessageWithPresentResult`、`hasBusinessResult` 同时检查 `toolName` 并通过 `extractPresentJsonEnvelope` 剥离运行时封装头。
+- 全部 `@yitom/*` 锁步升级到 0.2.3。
+
 ## [0.2.2] - 2026-12-05
 
 - **全部包 · Tree-shaking 与轻量 `gen-ui` 子路径入口**：`@yitom/contracts` / `@yitom/chat-core` / `@yitom/chat-session` 声明 `"sideEffects": false`，`@yitom/chat-ui` / `@yitom/chat` 声明 `"sideEffects": ["*.css"]`；新增 `@yitom/chat-ui/gen-ui`（及 `@yitom/chat/gen-ui`）独立导出 `GenUiCard` / `DEFAULT_GEN_UI_CATALOG`，只接 GenUI 的宿主不再拉入 Streamdown / Shiki / Mermaid 分包。

@@ -1,5 +1,5 @@
 import { parsePresentResult, type MontreePresentResult } from '@yitom/contracts'
-import { isPresentToolTitle } from '@yitom/chat-core'
+import { extractPresentJsonEnvelope, isPresentToolTitle } from '@yitom/chat-core'
 
 // 自宿主 `apps/desktop/src/components/agent/tools/ToolBusinessResult.tsx` 的纯守卫部分整搬
 // （M3c 私有复刻，不进 barrel；仅供包内 `agent-message-bubble` 的富结果分流使用）：
@@ -124,8 +124,10 @@ function parsePresentPayload(
   if (!detail || (!detail.includes('chapter-comparison') && !detail.includes('html-artifact') && !detail.includes('component-ui') && !detail.includes('react-artifact') && !detail.includes('gen-ui') && !detail.includes('mcp-app') && !isPresentToolTitle(title))) {
     return null
   }
+  const envelope = extractPresentJsonEnvelope(detail)
+  if (!envelope) return null
   try {
-    return parsePresentResult(detail)
+    return parsePresentResult(envelope)
   } catch {
     return null
   }

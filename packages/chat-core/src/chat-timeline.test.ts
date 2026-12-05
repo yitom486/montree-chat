@@ -400,4 +400,24 @@ describe('groupChatTimeline 回合归属（U1）', () => {
     expect(group2.lastEvent).toEqual({ title: '搜索文档', ok: true })
     expect(group2.messages.map((m) => m.id)).not.toContain('f1')
   })
+
+  it('claimedToolIds 认领的富卡片工具折叠进工作记录，避免主回答外残余重复卡', () => {
+    const claimedDiagram = msg({
+      id: 'claimed-diag',
+      role: 'tool',
+      toolCallId: 'claimed-diag',
+      toolTitle: 'montree_present',
+      toolStatus: 'completed',
+      toolContentText: JSON.stringify({ schemaVersion: 1, kind: 'html-artifact', id: 'p1', title: '图', html: '<p>x</p>' }),
+    })
+    const answer = msg({ id: 'a-claimed', role: 'agent', text: '主回答' })
+    const timeline = groupChatTimeline([msg({ id: 'u1', role: 'user', text: '画图' }), claimedDiagram, answer], {
+      nowMs: 9000,
+      claimedToolIds: new Set(['claimed-diag']),
+    })
+    expect(timeline.map((i) => i.kind)).toEqual(['message', 'work-log', 'message'])
+    const group = timeline[1]
+    if (group?.kind !== 'work-log') expect.unreachable('应折叠进工作记录')
+    expect(group.messages.map((m) => m.id)).toContain('claimed-diag')
+  })
 })

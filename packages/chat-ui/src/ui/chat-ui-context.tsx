@@ -40,6 +40,10 @@ export interface ChatUiContextValue {
    * 替换消息列表内 Markdown 正文渲染器（按需选用轻量插件子集或自定义 Streamdown 配置）。
    */
   renderMarkdown?: (props: ChatMarkdownRenderProps) => ReactNode
+  /**
+   * 声明式 UI 的 Mermaid 图表渲染槽（宿主注入 `<MermaidBlock source={...} />`）。
+   */
+  renderMermaid?: (source: string) => ReactNode
 }
 
 const ChatUiContext = createContext<ChatUiContextValue>({})

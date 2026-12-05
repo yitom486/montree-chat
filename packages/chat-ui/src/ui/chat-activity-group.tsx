@@ -28,10 +28,11 @@ type ActivityContextProps = Pick<ComponentProps<typeof ChatMessageBubble>,
 export interface ChatActivityGroupProps extends ActivityContextProps {
   group: ChatWorkLogItem
   running?: boolean
+  claimedToolIds?: Set<string>
 }
 
 /** 轻量工具行：摘要保持可见，单次展开直接展示详情；新工具复用行但重置详情。 */
-function WorkLogToolRow({ message, ...context }: { message: ChatMessage } & ActivityContextProps) {
+function WorkLogToolRow({ message, claimedToolIds, ...context }: { message: ChatMessage; claimedToolIds?: Set<string> } & ActivityContextProps) {
   const [open, setOpen] = useState(false)
   useEffect(() => setOpen(false), [message.id])
   const display = toToolDisplayModel(message)
@@ -56,6 +57,7 @@ function WorkLogToolRow({ message, ...context }: { message: ChatMessage } & Acti
       open={open} onToggle={() => setOpen(value => !value)} failure={display.errorHeadline}>
       <AgentToolCallCard
         message={message}
+        suppressBusinessResult={claimedToolIds?.has(message.id)}
         bare
         detailsOnly
         pending={context.pendingPermission}
@@ -75,7 +77,7 @@ function WorkLogToolRow({ message, ...context }: { message: ChatMessage } & Acti
  * 工作记录的展开、进度与工具行统一实现；业务状态和操作全部由调用方传入。
  * 手动选择跨 chunk 保留，运行转落定时自动收起一次，之后可展开完整历史。
  */
-export function ChatActivityGroup({ group, running, ...context }: ChatActivityGroupProps) {
+export function ChatActivityGroup({ group, running, claimedToolIds, ...context }: ChatActivityGroupProps) {
   const isRunning = running ?? group.isActive
   const liveThought = group.messages.some(message => message.role === 'thought' && message.streaming)
   const latestTool = group.messages.findLast(message => message.role === 'tool')
@@ -125,7 +127,7 @@ export function ChatActivityGroup({ group, running, ...context }: ChatActivityGr
         <AgentChatItemBody className="space-y-1 border-border/30 px-2 py-2">
           {[...thoughts, ...tools].map((message) =>
             message.role === 'tool' ? (
-              <WorkLogToolRow key={isRunning ? 'latest-tool' : message.id} message={message} {...context} />
+              <WorkLogToolRow key={isRunning ? 'latest-tool' : message.id} message={message} claimedToolIds={claimedToolIds} {...context} />
             ) : (
               <ChatMessageBubble key={message.id} message={message} {...context} />
             ),

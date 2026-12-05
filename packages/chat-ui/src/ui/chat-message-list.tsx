@@ -127,6 +127,8 @@ export interface ChatMessageListProps extends ChatMessageListBubbleContext, HTML
   markdownControls?: ChatMarkdownControls
   /** 替换列表内 Markdown 正文渲染器 */
   renderMarkdown?: (props: ChatMarkdownRenderProps) => ReactNode
+  /** 声明式 UI 的 Mermaid 图表渲染槽 */
+  renderMermaid?: (source: string) => ReactNode
   // 其余未知 props（`className/style/onContextMenu/data-*` 等）透传根容器：
   // 右键外壳 `asChild` 经 Slot 把 `onContextMenu` 注入直接子节点，
   // 宿主传包组件作子节点时由此落在根 div，行为与旧裸 div 一致。
@@ -180,6 +182,7 @@ export const ChatMessageList = memo(function ChatMessageList(
     markdownComponents,
     markdownControls,
     renderMarkdown,
+    renderMermaid,
     ref,
     theme,
     onPermissionRespond,
@@ -229,6 +232,7 @@ export const ChatMessageList = memo(function ChatMessageList(
         : {}),
       ...(markdownControls !== undefined ? { markdownControls } : {}),
       ...(renderMarkdown !== undefined ? { renderMarkdown } : {}),
+      ...(renderMermaid !== undefined ? { renderMermaid } : {}),
     }),
     [
       parentUiContext,
@@ -238,6 +242,7 @@ export const ChatMessageList = memo(function ChatMessageList(
       markdownComponents,
       markdownControls,
       renderMarkdown,
+      renderMermaid,
     ],
   )
   const streamingAny = messages.some((m) => m.streaming) || prompting
@@ -457,6 +462,7 @@ export const ChatMessageList = memo(function ChatMessageList(
     visibleIds,
     scopeKey: threadId ?? 'default',
     isPromotedMessage,
+    claimedToolIds: inlinePresent.claimedToolIds,
   })
 
   // 滑到顶部自动向前补（懒加载）
@@ -565,6 +571,7 @@ export const ChatMessageList = memo(function ChatMessageList(
                       key={item.key}
                       group={item}
                       running={running}
+                      claimedToolIds={inlinePresent.claimedToolIds}
                       pendingPermission={pendingPermission}
                       theme={theme}
                       onPermissionRespond={onPermissionRespond}
@@ -588,6 +595,7 @@ export const ChatMessageList = memo(function ChatMessageList(
                     key={item.key}
                     message={item.message}
                     inlinePresentSlots={inlinePresent.slotsByMessage.get(item.message.id)}
+                    attachedPresentMessages={inlinePresent.attachedByMessage.get(item.message.id)}
                     suppressPresentResult={inlinePresent.claimedToolIds.has(item.message.id)}
                     runStatus={runStatus}
                     pendingPermission={pendingPermission}

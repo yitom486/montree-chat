@@ -62,6 +62,8 @@ export interface GroupChatTimelineOptions {
   scopeKey?: string
   /** 宿主可选：将某条工具/过程消息提升为主时间线单条展示（如业务提议卡） */
   isPromotedMessage?: (msg: ChatMessage, allMessages: ChatMessage[]) => boolean
+  /** 已被主回答内联或自动附着认领的工具消息 ID：折叠进工作记录，避免上方残余重复工具卡 */
+  claimedToolIds?: Set<string> | null
 }
 
 /** 富业务卡片提升判定（原 isRichToolMessage 语义，改走统一分类）。 */
@@ -112,6 +114,7 @@ function classifySingle(
   allMessages: ChatMessage[],
   pendingToolCallId: string | null,
   isPromotedMessage?: (msg: ChatMessage, allMessages: ChatMessage[]) => boolean,
+  claimedToolIds?: Set<string> | null,
 ): boolean {
   if (!isActivityRole(msg)) return true
   if (
@@ -122,6 +125,7 @@ function classifySingle(
     return true
   }
   if (msg.role === 'tool' && msg.toolStatus === 'failed') return true
+  if (msg.role === 'tool' && claimedToolIds?.has(msg.id)) return false
   if (isPromotedMessage?.(msg, allMessages)) return true
   if (isRichToolMessage(msg)) return true
   return false
@@ -136,6 +140,7 @@ export function groupChatTimeline(
   const visibleIds = opts?.visibleIds ?? null
   const scopeKey = opts?.scopeKey ?? 'default'
   const isPromotedMessage = opts?.isPromotedMessage
+  const claimedToolIds = opts?.claimedToolIds ?? null
   const isVisible = (msg: ChatMessage): boolean =>
     visibleIds == null || visibleIds.has(msg.id)
 
@@ -144,7 +149,7 @@ export function groupChatTimeline(
   for (const turn of splitTurns(messages, scopeKey)) {
     // 整回合普通过程（窗口内外都计，保证计数诚实）
     const ordinaryAll = turn.all.filter(
-      (m) => isActivityRole(m) && !classifySingle(m, messages, pendingToolCallId, isPromotedMessage),
+      (m) => isActivityRole(m) && !classifySingle(m, messages, pendingToolCallId, isPromotedMessage, claimedToolIds),
     )
     const ordinaryVisible = ordinaryAll.filter(isVisible)
     const toolCallCount = ordinaryAll.filter((m) => m.role === 'tool').length
@@ -237,7 +242,7 @@ export function groupChatTimeline(
         if (!workLogEmitted) emitWorkLog()
         continue
       }
-      if (isActivityRole(msg) && !classifySingle(msg, messages, pendingToolCallId, isPromotedMessage)) {
+      if (isActivityRole(msg) && !classifySingle(msg, messages, pendingToolCallId, isPromotedMessage, claimedToolIds)) {
         continue
       }
       items.push({ kind: 'message', key: `msg:${msg.id}`, message: msg })

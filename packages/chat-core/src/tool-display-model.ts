@@ -1,6 +1,7 @@
+import { parsePresentResult } from '@yitom/contracts'
 import type { ChatMessage } from './chat-message.js'
 import { explainToolFailure } from './tool-failure-message.js'
-import { isPresentToolTitle } from './parse-present-result.js'
+import { extractPresentJsonEnvelope, isPresentToolTitle } from './parse-present-result.js'
 import { isGenericToolName } from './tool-call-metadata.js'
 
 /**
@@ -141,45 +142,54 @@ export function summarizeToolTarget(
   return null
 }
 
-/** 富业务结果分类：与展示提升共用同一判定（present 优先用 enrich 结果，其余不解析 JSON，只做字符串门限）。 */
+/** 富业务结果分类：与展示提升共用同一判定（present 优先用 enrich 结果，其次解析/标题与工具名门限）。 */
 export function classifyToolResultKind(
-  message: Pick<ChatMessage, 'role' | 'toolTitle' | 'toolContentText' | 'text' | 'toolDiffs' | 'presentResult'>,
+  message: Pick<ChatMessage, 'role' | 'toolTitle' | 'toolName' | 'toolContentText' | 'text' | 'toolDiffs' | 'presentResult'>,
 ): ToolResultKind {
   if (message.role !== 'tool') return 'none'
   const title = message.toolTitle || ''
+  const name = message.toolName || ''
   const detail = message.toolContentText || message.text || ''
   if (message.presentResult?.kind === 'chapter-comparison') return 'chapter-comparison'
   if (message.presentResult?.kind === 'html-artifact') return 'html-artifact'
   if (message.presentResult?.kind === 'component-ui') return 'component-ui'
   if (message.presentResult?.kind === 'react-artifact') return 'react-artifact'
   if (message.presentResult?.kind === 'gen-ui') return 'gen-ui'
+  if (message.presentResult?.kind === 'mcp-app') return 'mcp-app'
   // agy 会先读取 MCP schema 文件；它包含所有结果种类，但不是执行结果。
   if (/montree_present\.json\b/i.test(title)) return 'text'
-  if (title.includes('montree_generate_diagram') || detail.includes('mermaidCode')) {
+  if (detail.includes('schemaVersion')) {
+    const envelope = extractPresentJsonEnvelope(detail)
+    const parsed = envelope ? parsePresentResult(envelope) : null
+    if (parsed) return parsed.kind
+  }
+  const isDiagramTool = /montree_generate_diagram/i.test(name) || /montree_generate_diagram/i.test(title)
+  if (isDiagramTool || detail.includes('mermaidCode')) {
     return 'diagram'
   }
-  if (title.includes('montree_cross_reference') || detail.includes('chapterDistribution')) {
+  if (name.includes('montree_cross_reference') || title.includes('montree_cross_reference') || detail.includes('chapterDistribution')) {
     return 'cross-reference'
   }
-  if (title.includes('montree_inspect_content') || detail.includes('"hits"')) {
+  if (name.includes('montree_inspect_content') || title.includes('montree_inspect_content') || detail.includes('"hits"')) {
     return 'content-audit'
   }
-  if (title.includes('montree_suggest_chapters') || detail.includes('"chapters"')) {
+  if (name.includes('montree_suggest_chapters') || title.includes('montree_suggest_chapters') || detail.includes('"chapters"')) {
     return 'chapter-suggestion'
   }
-  if (isPresentToolTitle(title) && detail.includes('chapter-comparison')) {
+  const isPresentTool = isPresentToolTitle(name) || isPresentToolTitle(title)
+  if (isPresentTool && detail.includes('chapter-comparison')) {
     return 'chapter-comparison'
   }
-  if (isPresentToolTitle(title) && detail.includes('html-artifact')) {
+  if (isPresentTool && detail.includes('html-artifact')) {
     return 'html-artifact'
   }
-  if (isPresentToolTitle(title) && detail.includes('component-ui')) {
+  if (isPresentTool && detail.includes('component-ui')) {
     return 'component-ui'
   }
-  if (isPresentToolTitle(title) && detail.includes('gen-ui')) return 'gen-ui'
-  if (message.presentResult?.kind === 'mcp-app' || detail.includes('"mcp-app"')) return 'mcp-app'
+  if (isPresentTool && detail.includes('gen-ui')) return 'gen-ui'
+  if (detail.includes('"mcp-app"')) return 'mcp-app'
   if ((message.toolDiffs ?? []).length > 0) return 'diff'
-  if (isPresentToolTitle(title) && detail.includes('react-artifact')) return 'react-artifact'
+  if (isPresentTool && detail.includes('react-artifact')) return 'react-artifact'
   if (detail && detail !== title) return 'text'
   return 'none'
 }

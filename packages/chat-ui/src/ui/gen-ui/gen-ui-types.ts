@@ -18,6 +18,8 @@ export interface GenUiRuntimeContext {
   patchState: (patch: Record<string, unknown>) => void
   submit: (payload?: Record<string, unknown>, buttonLabel?: string, buttonId?: string) => void
   triggerAction?: (action: string, payload?: Record<string, unknown>) => void
+  /** 可选：Mermaid 图解渲染槽（由宿主 `<MermaidBlock />` 或 ChatUiContext 提供） */
+  renderMermaid?: (source: string) => ReactNode
 }
 
 export interface GenUiComponentProps {
@@ -42,6 +44,8 @@ export interface GenUiCardProps {
   onAction?: (action: string, payload?: Record<string, unknown>) => void
   /** 可选：宿主「在副屏/独立工作区打开」回调 */
   onOpenInPane?: (result: PresentGenUi) => void
+  /** 可选：Mermaid 图解渲染槽（缺省读取 ChatUiContext.renderMermaid） */
+  renderMermaid?: (source: string) => ReactNode
   className?: string
 }
 
@@ -64,6 +68,12 @@ export function collectInitialGenUiState(spec: GenUiSpec): GenUiState {
       next[id] = def
     } else if (el.type === 'Input') {
       next[id] = typeof p.defaultValue === 'string' ? p.defaultValue : ''
+    } else if (el.type === 'Switch') {
+      next[id] = p.defaultValue === true
+    } else if (el.type === 'Stepper') {
+      const steps = Array.isArray(p.steps) ? p.steps : []
+      const rawDef = typeof p.defaultStep === 'number' && Number.isFinite(p.defaultStep) ? Math.trunc(p.defaultStep) : 0
+      next[id] = steps.length > 0 ? Math.min(Math.max(0, rawDef), steps.length - 1) : Math.max(0, rawDef)
     } else if (el.type === 'Checklist' && Array.isArray(p.items)) {
       const checked: string[] = []
       for (const item of p.items) {

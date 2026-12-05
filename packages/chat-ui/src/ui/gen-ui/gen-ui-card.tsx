@@ -4,6 +4,7 @@ import { COMPONENT_UI_MAX_SUBMIT_BYTES, type GenUiElement, type GenUiSpec, type 
 import { ArtifactZoomSurface } from '../artifact-zoom-surface.js'
 import { Button } from '../button.js'
 import { cn } from '../cn.js'
+import { useChatUiContext } from '../chat-ui-context.js'
 import type { GenerativeSubmitPayload } from '../component-ui-card.js'
 import {
   RESULT_CARD_HEADER,
@@ -181,8 +182,11 @@ export function GenUiCard({
   onSubmit,
   onAction,
   onOpenInPane,
+  renderMermaid,
   className,
 }: GenUiCardProps) {
+  const { renderMermaid: ctxRenderMermaid } = useChatUiContext()
+  const resolvedRenderMermaid = renderMermaid ?? ctxRenderMermaid
   const initialState = useMemo(() => collectInitialGenUiState(result.spec), [result.spec])
   const [state, setState] = useState<GenUiState>(initialState)
   const resolvedState = useMemo(
@@ -277,8 +281,9 @@ export function GenUiCard({
       patchState,
       submit,
       triggerAction: onAction,
+      renderMermaid: resolvedRenderMermaid,
     }),
-    [onAction, onSubmit, patchState, prompting, resetState, resolvedState, result, setField, state, submit, submittedButtonId, submitting, submittingButtonId],
+    [onAction, onSubmit, patchState, prompting, resetState, resolvedRenderMermaid, resolvedState, result, setField, state, submit, submittedButtonId, submitting, submittingButtonId],
   )
 
   const elementCount = Object.keys(result.spec.elements).length

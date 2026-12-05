@@ -37,6 +37,7 @@ export interface AssistantBodyRenderContext {
 export interface ChatMessageBubbleProps {
   message: AcpChatMessage
   inlinePresentSlots?: Map<number, InlinePresentSlot>
+  attachedPresentMessages?: AcpChatMessage[]
   suppressPresentResult?: boolean
   runStatus?: ReturnType<typeof currentRunStatus>
   /** 当前待审批（`null` 即无待审批） */
@@ -75,6 +76,7 @@ export interface ChatMessageBubbleProps {
 export function ChatMessageBubble({
   message,
   inlinePresentSlots,
+  attachedPresentMessages,
   suppressPresentResult,
   runStatus,
   pendingPermission,
@@ -350,6 +352,13 @@ export function ChatMessageBubble({
               </button>
             ) : null}>
               {body}
+              {attachedPresentMessages?.length
+                ? attachedPresentMessages.map((toolMsg) => (
+                    <div key={toolMsg.id} data-testid="inline-present-auto" className="mt-3 min-w-0 max-w-full">
+                      {renderBusinessResult?.(toolMsg, { threadId, prompting, onGenerativeSubmit })}
+                    </div>
+                  ))
+                : null}
             </BeuiStreamingResponse>
           </BuiMessage>
         )

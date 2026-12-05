@@ -1,5 +1,6 @@
 import { parsePresentResult } from '@yitom/contracts'
 import type { ChatMessage } from './chat-message.js'
+import { extractPresentJsonEnvelope } from './parse-present-result.js'
 
 export type InlinePresentPart =
   | { kind: 'markdown'; text: string; offset: number }
@@ -38,45 +39,136 @@ export interface InlinePresentSlot {
   state: 'ready' | 'streaming' | 'duplicate' | 'unavailable'
 }
 
-/** Resolve within a user turn, using only prior successful results. Hidden answers cannot steal cards. */
+function extractInlineDiagramId(detail: string): string | null {
+  if (!detail || !detail.includes('mermaidCode') || !detail.includes('diagramId')) return null
+  const trimmed = detail.trim()
+  const match = /(?:^|\r?\n)\s*\{/.exec(trimmed)
+  const candidate = trimmed.startsWith('{')
+    ? trimmed
+    : match
+      ? trimmed.slice(trimmed.indexOf('{', match.index)).trim()
+      : ''
+  if (!candidate) return null
+  try {
+    const obj = JSON.parse(candidate) as Record<string, unknown>
+    if (
+      obj &&
+      typeof obj === 'object' &&
+      typeof obj.diagramId === 'string' &&
+      obj.diagramId.trim() &&
+      typeof obj.mermaidCode === 'string'
+    ) {
+      return obj.diagramId.trim()
+    }
+  } catch {
+    return null
+  }
+  return null
+}
+
+function resolvePresentToolMessage(message: ChatMessage): ChatMessage | null {
+  if (message.role !== 'tool' || message.toolStatus !== 'completed' || message.streaming) return null
+  if (message.presentResult) return message
+  const detail = message.toolContentText || message.text
+  if (!detail || !detail.includes('schemaVersion')) return null
+  const envelope = extractPresentJsonEnvelope(detail)
+  if (!envelope) return null
+  const parsed = parsePresentResult(envelope)
+  return parsed ? { ...message, presentResult: parsed } : null
+}
+
+/**
+ * Resolve within a user turn:
+ * 1) Explicit `montree-present` fences place either `MontreePresentResult` (`id`) or `diagramId` between paragraphs.
+ * 2) Unclaimed completed `MontreePresentResult` cards auto-attach to the turn's finished visible assistant reply
+ *    instead of staying isolated in tool-call cards above the answer.
+ */
 export function planInlinePresent(messages: ChatMessage[], visibleIds: Set<string>) {
   const slotsByMessage = new Map<string, Map<number, InlinePresentSlot>>()
+  const attachedByMessage = new Map<string, ChatMessage[]>()
   const claimedToolIds = new Set<string>()
+  const streamingReferencedToolIds = new Set<string>()
   const available = new Map<string, ChatMessage>()
   const references = new Map<string, InlinePresentPart[]>()
+  const resolvedPresentTools = new Map<string, ChatMessage>()
+
   for (const message of messages) {
-    if (message.role !== 'agent' || !visibleIds.has(message.id) || !message.text.includes('montree-present')) continue
-    const parts = splitInlinePresent(message.text).filter(part => part.kind === 'present')
-    if (parts.length) references.set(message.id, parts)
+    if (message.role === 'agent' && visibleIds.has(message.id) && message.text.includes('montree-present')) {
+      const parts = splitInlinePresent(message.text).filter(part => part.kind === 'present')
+      if (parts.length) references.set(message.id, parts)
+    } else if (message.role === 'tool' && message.toolStatus === 'completed' && !message.streaming) {
+      const verified = resolvePresentToolMessage(message)
+      if (verified) resolvedPresentTools.set(message.id, verified)
+    }
   }
-  // Ordinary streaming replies must not reparse historical tool JSON on every chunk.
-  if (!references.size) return { slotsByMessage, claimedToolIds }
-  for (const message of messages) {
-    if (message.role === 'user') available.clear()
-    if (message.role === 'tool' && message.toolStatus === 'completed' && !message.streaming) {
-      const detail = message.toolContentText || message.text
-      const result = message.presentResult ?? (detail.includes('schemaVersion') ? parsePresentResult(detail) : null)
-      if (result) {
-        const verified = message.presentResult ? message : { ...message, presentResult: result }
-        available.set(result.id, verified)
-        if (message.toolCallId) available.set(message.toolCallId, verified)
+
+  // Pass 1: explicit `montree-present` fence resolution
+  if (references.size > 0) {
+    for (const message of messages) {
+      if (message.role === 'user') available.clear()
+      if (message.role === 'tool' && message.toolStatus === 'completed' && !message.streaming) {
+        const verified = resolvedPresentTools.get(message.id)
+        if (verified?.presentResult) {
+          available.set(verified.presentResult.id, verified)
+          if (message.toolCallId) available.set(message.toolCallId, verified)
+        } else {
+          const diagramId = extractInlineDiagramId(message.toolContentText || message.text)
+          if (diagramId) {
+            available.set(diagramId, message)
+            if (message.toolCallId) available.set(message.toolCallId, message)
+          }
+        }
+      }
+      const parts = references.get(message.id)
+      if (!parts) continue
+      const slots = new Map<number, InlinePresentSlot>()
+      for (const part of parts) {
+        if (part.kind !== 'present') continue
+        const tool = available.get(part.reference)
+        if (!tool) slots.set(part.offset, { state: 'unavailable' })
+        else if (message.streaming) {
+          streamingReferencedToolIds.add(tool.id)
+          slots.set(part.offset, { state: 'streaming' })
+        } else if (claimedToolIds.has(tool.id)) slots.set(part.offset, { state: 'duplicate' })
+        else {
+          claimedToolIds.add(tool.id)
+          slots.set(part.offset, { state: 'ready', message: tool })
+        }
+      }
+      slotsByMessage.set(message.id, slots)
+    }
+  }
+
+  // Pass 2: auto-attach unclaimed `MontreePresentResult` cards into the turn's main finished assistant reply
+  if (resolvedPresentTools.size > 0) {
+    let pendingPresent: ChatMessage[] = []
+    for (const message of messages) {
+      if (message.role === 'user') {
+        pendingPresent = []
+        continue
+      }
+      if (message.role === 'tool') {
+        const verified = resolvedPresentTools.get(message.id)
+        if (verified && !claimedToolIds.has(verified.id) && !streamingReferencedToolIds.has(verified.id)) {
+          pendingPresent.push(verified)
+        }
+        continue
+      }
+      if (
+        message.role === 'agent' &&
+        visibleIds.has(message.id) &&
+        !message.streaming &&
+        message.text.trim().length > 0 &&
+        pendingPresent.length > 0
+      ) {
+        attachedByMessage.set(message.id, [...(attachedByMessage.get(message.id) ?? []), ...pendingPresent])
+        for (const tool of pendingPresent) {
+          claimedToolIds.add(tool.id)
+        }
+        pendingPresent = []
       }
     }
-    const parts = references.get(message.id)
-    if (!parts) continue
-    const slots = new Map<number, InlinePresentSlot>()
-    for (const part of parts) {
-      if (part.kind !== 'present') continue
-      const tool = available.get(part.reference)
-      if (!tool) slots.set(part.offset, { state: 'unavailable' })
-      else if (message.streaming) slots.set(part.offset, { state: 'streaming' })
-      else if (claimedToolIds.has(tool.id)) slots.set(part.offset, { state: 'duplicate' })
-      else {
-        claimedToolIds.add(tool.id)
-        slots.set(part.offset, { state: 'ready', message: tool })
-      }
-    }
-    slotsByMessage.set(message.id, slots)
   }
-  return { slotsByMessage, claimedToolIds }
+
+  return { slotsByMessage, attachedByMessage, claimedToolIds }
 }

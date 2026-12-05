@@ -195,6 +195,18 @@ describe('toToolDisplayModel', () => {
     ).toBeNull()
   })
 
+  it('结合 toolName 与封装头信息识别本地化标题下的展示工具', () => {
+    expect(
+      classifyToolResultKind(
+        tool({
+          toolTitle: 'Call Mcp Tool',
+          toolName: 'montree_present',
+          toolContentText: 'Created At: 1\n{"schemaVersion":1,"kind":"react-artifact","id":"present-r1","title":"Demo","source":"export default () => null"}',
+        }),
+      ),
+    ).toBe('react-artifact')
+  })
+
   it('不修改输入消息', () => {
     const msg = tool({ toolStatus: 'failed', toolContentText: 'boom' })
     const frozen = JSON.parse(JSON.stringify(msg))

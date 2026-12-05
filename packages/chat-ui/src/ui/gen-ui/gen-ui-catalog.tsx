@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   AlertCircle,
   AlertTriangle,
@@ -7,10 +7,15 @@ import {
   ArrowUpRight,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Copy,
+  GitCommit,
   Info,
   Loader2,
   Minus,
+  RefreshCw,
   RotateCcw,
   Send,
 } from 'lucide-react'
@@ -47,6 +52,41 @@ function gapClass(gap: unknown): string {
   if (gap === 'sm') return 'gap-1.5'
   if (gap === 'lg') return 'gap-4'
   return 'gap-2.5'
+}
+
+function renderInlineFormattedText(text: string): ReactNode {
+  if (!text) return null
+  if (!text.includes('`') && !text.includes('*')) return text
+  const parts = text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\n]+\*)/g)
+  if (parts.length <= 1) return text
+  return parts.map((part, idx) => {
+    if (!part) return null
+    if (part.startsWith('`') && part.endsWith('`') && part.length >= 2) {
+      return (
+        <code
+          key={idx}
+          className="rounded bg-muted/70 px-1 py-0.5 font-mono text-[0.9em] text-foreground"
+        >
+          {part.slice(1, -1)}
+        </code>
+      )
+    }
+    if (part.startsWith('**') && part.endsWith('**') && part.length >= 4) {
+      return (
+        <strong key={idx} className="font-semibold text-foreground">
+          {part.slice(2, -2)}
+        </strong>
+      )
+    }
+    if (part.startsWith('*') && part.endsWith('*') && part.length >= 2) {
+      return (
+        <em key={idx} className="italic">
+          {part.slice(1, -1)}
+        </em>
+      )
+    }
+    return <Fragment key={idx}>{part}</Fragment>
+  })
 }
 
 // ── Layout ──
@@ -170,8 +210,385 @@ function TextComp({ props, runtime }: GenUiComponentProps) {
         variant === 'body' ? 'text-xs leading-relaxed text-foreground/90' : null,
       )}
     >
-      {content}
+      {renderInlineFormattedText(content)}
     </p>
+  )
+}
+
+function AccordionComp({ props, childNodes, runtime }: GenUiComponentProps) {
+  const rawItems = Array.isArray(props.items) ? (props.items as Array<Record<string, unknown>>) : []
+  const multiple = props.multiple === true
+  const scope = runtime.resolvedState
+  const [openIndices, setOpenIndices] = useState<number[]>(() => {
+    const initial: number[] = []
+    rawItems.forEach((item, idx) => {
+      if (item && typeof item === 'object' && item.defaultOpen === true) {
+        if (multiple || initial.length === 0) initial.push(idx)
+      }
+    })
+    return initial
+  })
+  if (rawItems.length === 0) return null
+  const toggle = (idx: number) => {
+    setOpenIndices((prev) => {
+      const has = prev.includes(idx)
+      if (multiple) return has ? prev.filter((i) => i !== idx) : [...prev, idx]
+      return has ? [] : [idx]
+    })
+  }
+  return (
+    <div className="min-w-0 divide-y divide-border/50 overflow-hidden rounded-xl border border-border/60 bg-card/60" data-testid="gen-ui-accordion">
+      {rawItems.map((item, idx) => {
+        const obj = (item ?? {}) as Record<string, unknown>
+        const title = rStr(obj.title, scope, `第 ${idx + 1} 项`)
+        const subtitle = rStr(obj.subtitle, scope)
+        const badge = rStr(obj.badge, scope)
+        const content = rStr(obj.content ?? obj.text, scope)
+        const child = childNodes?.[idx]
+        const open = openIndices.includes(idx)
+        return (
+          <div key={str(obj.id, String(idx))} className="min-w-0">
+            <button
+              type="button"
+              aria-expanded={open}
+              onClick={() => toggle(idx)}
+              className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            >
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5">
+                  <span className="truncate text-xs font-medium text-foreground">{title}</span>
+                  {badge ? (
+                    <span className="shrink-0 rounded-full border border-border/60 bg-muted/50 px-1.5 py-0.25 text-[10px] font-medium text-muted-foreground">
+                      {badge}
+                    </span>
+                  ) : null}
+                </div>
+                {subtitle ? <p className="mt-0.5 truncate text-[10px] text-muted-foreground">{subtitle}</p> : null}
+              </div>
+              <ChevronDown className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform', open ? 'rotate-180' : '')} />
+            </button>
+            {open ? (
+              <div className="space-y-2 border-t border-border/40 bg-background/40 px-3 py-2.5 text-xs leading-relaxed text-foreground/90">
+                {content ? <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{renderInlineFormattedText(content)}</p> : null}
+                {child ?? null}
+              </div>
+            ) : null}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function StepperComp({ id: elId, props, childNodes, runtime }: GenUiComponentProps) {
+  const fieldId = str(props.id, elId)
+  const rawSteps = Array.isArray(props.steps) ? (props.steps as Array<Record<string, unknown>>) : []
+  const scope = runtime.resolvedState
+  const maxIdx = Math.max(0, rawSteps.length - 1)
+  const defaultIdx = Math.min(maxIdx, Math.max(0, Math.trunc(num(props.defaultStep, 0))))
+  const [localIdx, setLocalIdx] = useState(defaultIdx)
+  const stateRaw = runtime.state[fieldId]
+  const currentRaw = typeof stateRaw === 'number' && Number.isFinite(stateRaw) ? Math.trunc(stateRaw) : localIdx
+  const activeIdx = rawSteps.length > 0 ? Math.min(maxIdx, Math.max(0, currentRaw)) : 0
+  if (rawSteps.length === 0) return null
+
+  const goTo = (next: number) => {
+    const clamped = Math.min(maxIdx, Math.max(0, next))
+    setLocalIdx(clamped)
+    runtime.setField(fieldId, clamped)
+  }
+
+  const current = (rawSteps[activeIdx] ?? {}) as Record<string, unknown>
+  const stepTitle = rStr(current.title, scope, `步骤 ${activeIdx + 1}`)
+  const stepSubtitle = rStr(current.subtitle, scope)
+  const stepBadge = rStr(current.badge, scope)
+  const stepDesc = rStr(current.description ?? current.content, scope)
+  const child = childNodes?.[activeIdx]
+
+  return (
+    <div className="min-w-0 space-y-2.5 rounded-xl border border-border/60 bg-card/70 p-3" data-testid="gen-ui-stepper">
+      <div className="flex flex-wrap items-center gap-1.5" role="tablist">
+        {rawSteps.map((st, idx) => {
+          const obj = (st ?? {}) as Record<string, unknown>
+          const title = rStr(obj.title, scope, `${idx + 1}`)
+          const isCurrent = idx === activeIdx
+          const isDone = idx < activeIdx
+          return (
+            <button
+              key={str(obj.id, String(idx))}
+              type="button"
+              role="tab"
+              aria-selected={isCurrent}
+              onClick={() => goTo(idx)}
+              className={cn(
+                'inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-all focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                isCurrent
+                  ? 'border-primary/60 bg-primary text-primary-foreground shadow-2xs'
+                  : isDone
+                    ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                    : 'border-border/60 bg-background/70 text-muted-foreground hover:text-foreground',
+              )}
+            >
+              <span className="font-mono text-[10px]">{idx + 1}</span>
+              <span className="max-w-[10rem] truncate">{title}</span>
+            </button>
+          )
+        })}
+      </div>
+
+      <div className="min-w-0 space-y-1.5 rounded-lg border border-border/50 bg-background/60 p-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-foreground">{stepTitle}</p>
+            {stepSubtitle ? <p className="text-[11px] text-muted-foreground">{stepSubtitle}</p> : null}
+          </div>
+          {stepBadge ? (
+            <span className="shrink-0 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">
+              {stepBadge}
+            </span>
+          ) : null}
+        </div>
+        {stepDesc ? (
+          <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-foreground/90 [overflow-wrap:anywhere]">
+            {renderInlineFormattedText(stepDesc)}
+          </p>
+        ) : null}
+        {child ?? null}
+      </div>
+
+      <div className="flex items-center justify-between gap-2 pt-0.5">
+        <span className="font-mono text-[10px] text-muted-foreground">
+          步骤 {activeIdx + 1} / {rawSteps.length}
+        </span>
+        <div className="flex items-center gap-1.5">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={activeIdx <= 0}
+            onClick={() => goTo(activeIdx - 1)}
+            className="h-6 gap-1 px-2 text-[11px]"
+          >
+            <ChevronLeft className="size-3" />
+            <span>上一步</span>
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={activeIdx >= maxIdx ? 'outline' : 'default'}
+            disabled={activeIdx >= maxIdx}
+            onClick={() => goTo(activeIdx + 1)}
+            className="h-6 gap-1 px-2 text-[11px]"
+          >
+            <span>下一步</span>
+            <ChevronRight className="size-3" />
+          </Button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function FlipCardComp({ props, runtime }: GenUiComponentProps) {
+  const scope = runtime.resolvedState
+  const rawCards = Array.isArray(props.cards)
+    ? (props.cards as Array<Record<string, unknown>>)
+    : props.front !== undefined || props.back !== undefined
+      ? [props]
+      : []
+  const [flipped, setFlipped] = useState<Set<number>>(() => new Set())
+  if (rawCards.length === 0) return null
+  const cols = num(props.columns, rawCards.length > 1 ? 2 : 1)
+  const colClass =
+    cols >= 3
+      ? 'grid-cols-1 @md:grid-cols-3'
+      : cols === 2
+        ? 'grid-cols-1 @md:grid-cols-2'
+        : 'grid-cols-1'
+  const toggle = (idx: number) => {
+    setFlipped((prev) => {
+      const next = new Set(prev)
+      if (next.has(idx)) next.delete(idx)
+      else next.add(idx)
+      return next
+    })
+  }
+  return (
+    <div className={cn('grid min-w-0 gap-2', colClass)} data-testid="gen-ui-flipcard">
+      {rawCards.map((card, idx) => {
+        const obj = (card ?? {}) as Record<string, unknown>
+        const front = rStr(obj.front, scope)
+        const back = rStr(obj.back, scope)
+        const tag = rStr(obj.tag, scope)
+        const hint = rStr(obj.hint, scope)
+        const isBack = flipped.has(idx)
+        return (
+          <button
+            key={str(obj.id, String(idx))}
+            type="button"
+            aria-pressed={isBack}
+            onClick={() => toggle(idx)}
+            className={cn(
+              'flex min-h-[88px] w-full cursor-pointer flex-col justify-between rounded-xl border p-3 text-left transition-all focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+              isBack
+                ? 'border-primary/40 bg-primary/6 text-foreground'
+                : 'border-border/60 bg-card/70 text-foreground hover:border-border hover:bg-card',
+            )}
+          >
+            <div className="flex items-center justify-between gap-2">
+              {tag ? (
+                <span className="rounded-full border border-border/60 bg-background/80 px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                  {tag}
+                </span>
+              ) : (
+                <span className="text-[10px] font-medium text-muted-foreground">
+                  {isBack ? '背面解析' : '正面'}
+                </span>
+              )}
+              <span className="inline-flex items-center gap-1 text-[10px] text-muted-foreground">
+                <RefreshCw className="size-2.5" />
+                {isBack ? '点击翻回' : '点击翻转'}
+              </span>
+            </div>
+            <div className="my-2 text-xs leading-relaxed">
+              {renderInlineFormattedText(isBack ? back : front)}
+            </div>
+            {hint && !isBack ? (
+              <p className="text-[10px] text-muted-foreground">{hint}</p>
+            ) : (
+              <span className="text-[10px] text-muted-foreground/70">{isBack ? '已翻转' : ' '}</span>
+            )}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+function KeyValueComp({ props, runtime }: GenUiComponentProps) {
+  const scope = runtime.resolvedState
+  const rawItems = Array.isArray(props.items) ? (props.items as Array<Record<string, unknown>>) : []
+  if (rawItems.length === 0) return null
+  const cols = num(props.columns, 2)
+  const colClass =
+    cols >= 3
+      ? 'grid-cols-1 @md:grid-cols-3'
+      : cols === 1
+        ? 'grid-cols-1'
+        : 'grid-cols-1 @md:grid-cols-2'
+  return (
+    <div className={cn('grid min-w-0 gap-2', colClass)} data-testid="gen-ui-keyvalue">
+      {rawItems.map((item, idx) => {
+        const obj = (item ?? {}) as Record<string, unknown>
+        const label = rStr(obj.label ?? obj.key, scope)
+        const val = rStr(obj.value, scope, '—')
+        const hint = rStr(obj.hint, scope)
+        const tone = rStr(obj.tone, scope)
+        const borderCls =
+          tone === 'primary'
+            ? 'border-primary/30 bg-primary/5'
+            : tone === 'success'
+              ? 'border-emerald-500/30 bg-emerald-500/5'
+              : tone === 'warning'
+                ? 'border-amber-500/30 bg-amber-500/5'
+                : tone === 'danger'
+                  ? 'border-destructive/30 bg-destructive/5'
+                  : 'border-border/60 bg-card/60'
+        return (
+          <div key={`${label}-${idx}`} className={cn('min-w-0 rounded-lg border px-2.5 py-2', borderCls)}>
+            <p className="truncate text-[10px] font-medium text-muted-foreground">{label}</p>
+            <p className="mt-0.5 break-words text-xs font-medium text-foreground [overflow-wrap:anywhere]">
+              {renderInlineFormattedText(val)}
+            </p>
+            {hint ? <p className="mt-0.5 text-[10px] text-muted-foreground/85">{hint}</p> : null}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function DiagramComp({ props, runtime }: GenUiComponentProps) {
+  const scope = runtime.resolvedState
+  const rawCode = rStr(props.code ?? props.mermaid ?? props.source, scope)
+  const cleanCode = rawCode
+    .replace(/^```(?:mermaid)?[\r\n]*/i, '')
+    .replace(/^mermaid[\r\n]+/i, '')
+    .replace(/[\r\n]*```\s*$/i, '')
+    .trim()
+  const title = rStr(props.title, scope)
+  const caption = rStr(props.caption, scope)
+  const [copied, setCopied] = useState(false)
+  if (!cleanCode) return null
+  const copy = () => {
+    void navigator.clipboard?.writeText(cleanCode).then(() => {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    }).catch(() => {})
+  }
+  return (
+    <div className="min-w-0 overflow-hidden rounded-xl border border-border/60 bg-card/60" data-testid="gen-ui-diagram">
+      <div className="flex items-center justify-between gap-2 border-b border-border/40 px-2.5 py-1.5 text-[11px]">
+        <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-foreground/90">
+          <GitCommit className="size-3.5 shrink-0 text-primary" />
+          <span className="truncate">{title || '图解视图'}</span>
+        </span>
+        <button
+          type="button"
+          onClick={copy}
+          className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground"
+        >
+          {copied ? <Check className="size-3 text-emerald-500" /> : <Copy className="size-3" />}
+          <span>{copied ? '已复制' : '复制 Mermaid'}</span>
+        </button>
+      </div>
+      <div className="min-w-0 p-2.5">
+        {runtime.renderMermaid ? (
+          runtime.renderMermaid(cleanCode)
+        ) : (
+          <pre className="max-h-60 overflow-auto rounded bg-muted/40 p-2 font-mono text-[10px] leading-relaxed text-foreground">
+            {cleanCode}
+          </pre>
+        )}
+        {caption ? <p className="mt-1.5 text-[10px] text-muted-foreground">{caption}</p> : null}
+      </div>
+    </div>
+  )
+}
+
+function SwitchComp({ id: elId, props, runtime }: GenUiComponentProps) {
+  const fieldId = str(props.id, elId)
+  const label = str(props.label, fieldId)
+  const description = str(props.description)
+  const checked = typeof runtime.state[fieldId] === 'boolean'
+    ? (runtime.state[fieldId] as boolean)
+    : props.defaultValue === true
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-lg border border-border/60 bg-card/60 px-2.5 py-2">
+      <div className="min-w-0 flex-1">
+        <p className="text-xs font-medium text-foreground/90">{label}</p>
+        {description ? <p className="mt-0.5 text-[10px] text-muted-foreground">{description}</p> : null}
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-label={label}
+        data-testid="gen-ui-switch"
+        onClick={() => runtime.setField(fieldId, !checked)}
+        className={cn(
+          'relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+          checked ? 'border-primary bg-primary' : 'border-border bg-muted',
+        )}
+      >
+        <span
+          className={cn(
+            'pointer-events-none block size-3.5 rounded-full bg-background shadow-xs transition-transform',
+            checked ? 'translate-x-4' : 'translate-x-0.5',
+          )}
+        />
+      </button>
+    </div>
   )
 }
 
@@ -767,17 +1184,23 @@ export const DEFAULT_GEN_UI_CATALOG: GenUiCatalog = {
   Grid: GridComp,
   Card: CardComp,
   Tabs: TabsComp,
+  Accordion: AccordionComp,
+  Stepper: StepperComp,
   Separator: SeparatorComp,
   Text: TextComp,
   Badge: BadgeComp,
   Callout: CalloutComp,
   Progress: ProgressComp,
   Metric: MetricComp,
+  KeyValue: KeyValueComp,
+  FlipCard: FlipCardComp,
   Table: TableComp,
   Chart: ChartComp,
+  Diagram: DiagramComp,
   Timeline: TimelineComp,
   CodeBlock: CodeBlockComp,
   Select: SelectComp,
+  Switch: SwitchComp,
   Slider: SliderComp,
   Input: InputComp,
   Checklist: ChecklistComp,

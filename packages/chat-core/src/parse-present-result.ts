@@ -36,7 +36,8 @@ export function extractPresentJsonEnvelope(raw: string): string | null {
 
 export function presentRecoveryToolCallIds(messages: ChatMessage[]): string[] {
   return messages.filter(m => m.role === 'tool' && m.toolStatus === 'completed' && !m.presentResult && m.toolCallId &&
-    (!m.toolContentText || m.toolContentText === m.toolTitle || isTruncatedToolOutputText(m.toolContentText))
+    (!m.toolContentText || m.toolContentText === m.toolTitle || isTruncatedToolOutputText(m.toolContentText) ||
+      ((isPresentToolTitle(m.toolName) || isPresentToolTitle(m.toolTitle)) && !extractPresentJsonEnvelope(m.toolContentText)))
   ).map(m => m.toolCallId!).slice(-20)
 }
 
@@ -70,9 +71,11 @@ export function enrichToolMessageWithPresentResult(
   if (!text || (!text.includes('chapter-comparison') && !text.includes('html-artifact') && !text.includes('component-ui') && !text.includes('react-artifact') && !text.includes('gen-ui') && !text.includes('mcp-app'))) {
     return message
   }
+  const envelope = extractPresentJsonEnvelope(text)
+  if (!envelope) return message
   let parsed: MontreePresentResult | null = null
   try {
-    parsed = parsePresentResult(text)
+    parsed = parsePresentResult(envelope)
   } catch {
     return message
   }

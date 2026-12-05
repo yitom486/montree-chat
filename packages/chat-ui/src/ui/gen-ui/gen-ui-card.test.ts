@@ -468,6 +468,118 @@ describe('GenUiCard', () => {
     expect(container.textContent).not.toContain('超出阈值')
     expect(onSubmit).not.toHaveBeenCalled()
   })
+
+  it('renders Stepper, Switch, Accordion, FlipCard, KeyValue, Diagram, and formatted Text with 0ms linkage', () => {
+    const res: PresentGenUi = {
+      schemaVersion: 1,
+      kind: 'gen-ui',
+      id: 'present-gen-ui-diverse-components',
+      title: 'TCP 握手交互拆解',
+      spec: {
+        root: 'root',
+        state: { step: 0, tlsEnabled: false },
+        computed: {
+          rttCount: 'tlsEnabled ? 2 : 1',
+        },
+        elements: {
+          root: { type: 'Stack', children: ['intro', 'tls', 'kv', 'stepper', 'acc', 'flip', 'diag'] },
+          intro: { type: 'Text', props: { content: '关键机制：**三次握手** 与 `SYN/ACK` 序号确认。' } },
+          tls: { type: 'Switch', props: { id: 'tlsEnabled', label: '启用 TLS 1.3', defaultValue: false } },
+          kv: {
+            type: 'KeyValue',
+            props: {
+              items: [
+                { key: '握手耗时', value: '{{rttCount}} RTT' },
+                { key: '状态', value: '已就绪', tone: 'success' },
+              ],
+            },
+          },
+          stepper: {
+            type: 'Stepper',
+            props: {
+              id: 'step',
+              steps: [
+                { title: 'SYN', description: '客户端发送初始序列号' },
+                { title: 'SYN-ACK', description: '服务端回复确认号' },
+              ],
+            },
+            children: ['s1Note', 's2Note'],
+          },
+          s1Note: { type: 'Badge', props: { label: '阶段1详情' } },
+          s2Note: { type: 'Badge', props: { label: '阶段2详情' } },
+          acc: {
+            type: 'Accordion',
+            props: {
+              items: [{ title: '为什么不是两次？', content: '防止**历史失效报文**重连。', defaultOpen: false }],
+            },
+          },
+          flip: {
+            type: 'FlipCard',
+            props: { cards: [{ front: 'SYN 报文标志位？', back: 'Synchronize Sequence Numbers' }] },
+          },
+          diag: {
+            type: 'Diagram',
+            props: { title: '握手时序', code: '```mermaid\nsequenceDiagram\nA->>B: SYN\n```' },
+          },
+        },
+      },
+    }
+
+    const renderedMermaid: string[] = []
+    act(() => {
+      root.render(
+        createElement(GenUiCard, {
+          result: res,
+          threadId: 't-diverse',
+          renderMermaid: (src: string) => {
+            renderedMermaid.push(src)
+            return createElement('div', { 'data-testid': 'mock-mermaid' }, src)
+          },
+        }),
+      )
+    })
+
+    // Text 行内加粗与行内代码
+    expect(container.querySelector('strong')?.textContent).toBe('三次握手')
+    expect(container.querySelector('code')?.textContent).toBe('SYN/ACK')
+
+    // Switch 0ms 切换联动 KeyValue
+    expect(container.textContent).toContain('1 RTT')
+    const sw = container.querySelector('[data-testid="gen-ui-switch"]') as HTMLButtonElement
+    act(() => {
+      sw.click()
+    })
+    expect(sw.getAttribute('aria-checked')).toBe('true')
+    expect(container.textContent).toContain('2 RTT')
+
+    // Stepper 下一步切换显示子内容
+    expect(container.textContent).toContain('阶段1详情')
+    const nextBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('下一步')) as HTMLButtonElement
+    act(() => {
+      nextBtn.click()
+    })
+    expect(container.textContent).toContain('阶段2详情')
+
+    // Accordion 展开
+    const accBtn = Array.from(container.querySelectorAll('[data-testid="gen-ui-accordion"] button'))[0] as HTMLButtonElement
+    act(() => {
+      accBtn.click()
+    })
+    expect(container.textContent).toContain('历史失效报文')
+
+    // FlipCard 翻转
+    const flipBtn = container.querySelector('[data-testid="gen-ui-flipcard"] button') as HTMLButtonElement
+    expect(flipBtn.textContent).toContain('SYN 报文标志位？')
+    act(() => {
+      flipBtn.click()
+    })
+    expect(flipBtn.textContent).toContain('Synchronize Sequence Numbers')
+
+    // Diagram 剥离围栏后走 renderMermaid 槽位
+    expect(renderedMermaid.length).toBeGreaterThanOrEqual(1)
+    expect([...new Set(renderedMermaid)]).toEqual(['sequenceDiagram\nA->>B: SYN'])
+    expect(container.querySelector('[data-testid="mock-mermaid"]')?.textContent).toBe('sequenceDiagram\nA->>B: SYN')
+  })
 })
 
 describe('buildGenUiSubmitPayload', () => {
