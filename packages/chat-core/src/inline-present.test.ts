@@ -30,8 +30,19 @@ describe('inline present placement', () => {
     expect([...result.claimedToolIds]).toEqual(['tool-1'])
     expect(tool.presentResult).toBeUndefined()
   })
-  it('does not steal fallback during streaming or pagination', () => {
-    expect(plan([user, tool, { ...answer, streaming: true }]).claimedToolIds.size).toBe(0)
+  it('places closed fence immediately during streaming once tool completed, but guards unclosed fence, running tool and pagination', () => {
+    const streamingReady = plan([user, tool, { ...answer, streaming: true }])
+    expect([...streamingReady.claimedToolIds]).toEqual(['tool-1'])
+    const readySlot = [...streamingReady.slotsByMessage.get('a')!.values()][0]
+    expect(readySlot?.state).toBe('ready')
+    expect(readySlot?.message?.presentResult?.id).toBe('chart-1')
+
+    const unclosedAnswer: ChatMessage = { ...answer, streaming: true, text: '前文\n```montree-present\nchart-1' }
+    expect(plan([user, tool, unclosedAnswer]).claimedToolIds.size).toBe(0)
+
+    const runningTool: ChatMessage = { ...tool, toolStatus: 'in_progress', streaming: true }
+    expect(plan([user, runningTool, { ...answer, streaming: true }]).claimedToolIds.size).toBe(0)
+
     expect(plan([user, tool, answer], ['tool-1']).claimedToolIds.size).toBe(0)
   })
   it('rejects cross-turn, future, failed and malformed result references', () => {

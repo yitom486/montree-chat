@@ -580,6 +580,45 @@ describe('GenUiCard', () => {
     expect([...new Set(renderedMermaid)]).toEqual(['sequenceDiagram\nA->>B: SYN'])
     expect(container.querySelector('[data-testid="mock-mermaid"]')?.textContent).toBe('sequenceDiagram\nA->>B: SYN')
   })
+
+  it('renderHeaderActions receives live state & resolvedState across user interactions', () => {
+    const snapshots: Array<{ checked: unknown; doubled: unknown }> = []
+    act(() => {
+      root.render(
+        createElement(GenUiCard, {
+          result: {
+            schemaVersion: 1,
+            kind: 'gen-ui',
+            id: 'g-header',
+            title: '实时状态槽测试',
+            spec: {
+              root: 'sw',
+              state: { enabled: false },
+              computed: { labelCount: 'enabled ? 2 : 0' },
+              elements: {
+                sw: { type: 'Switch', props: { id: 'enabled', label: '启用开关' } },
+              },
+            },
+          },
+          renderHeaderActions: ({ state, resolvedState }) => {
+            snapshots.push({ checked: state.enabled, doubled: resolvedState.labelCount })
+            return createElement('span', { 'data-testid': 'header-slot-count' }, String(resolvedState.labelCount))
+          },
+        }),
+      )
+    })
+
+    expect(container.querySelector('[data-testid="header-slot-count"]')?.textContent).toBe('0')
+    expect(snapshots[snapshots.length - 1]).toEqual({ checked: false, doubled: 0 })
+
+    const switchBtn = container.querySelector('[role="switch"]') as HTMLButtonElement
+    act(() => {
+      switchBtn.click()
+    })
+
+    expect(container.querySelector('[data-testid="header-slot-count"]')?.textContent).toBe('2')
+    expect(snapshots[snapshots.length - 1]).toEqual({ checked: true, doubled: 2 })
+  })
 })
 
 describe('buildGenUiSubmitPayload', () => {

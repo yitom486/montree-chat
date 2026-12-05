@@ -181,6 +181,7 @@ export function GenUiCard({
   catalog,
   onSubmit,
   onAction,
+  renderHeaderActions,
   onOpenInPane,
   renderMermaid,
   className,
@@ -295,8 +296,8 @@ export function GenUiCard({
       data-present-id={result.id}
     >
       <div className={RESULT_CARD_HEADER}>
-        <div className="flex min-w-0 items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
             <div className={RESULT_CARD_ICON}>
               <LayoutGrid className="size-3.5" />
             </div>
@@ -307,18 +308,23 @@ export function GenUiCard({
               </p>
             </div>
           </div>
-          {onOpenInPane ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="h-6 shrink-0 gap-1 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
-              onClick={() => onOpenInPane(result)}
-              title="在独立面板打开"
-            >
-              <PanelRightOpen className="size-3" />
-              <span>展开面板</span>
-            </Button>
+          {renderHeaderActions || onOpenInPane ? (
+            <div className="flex shrink-0 items-center gap-1">
+              {renderHeaderActions ? renderHeaderActions({ result, state, resolvedState }) : null}
+              {onOpenInPane ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-6 shrink-0 gap-1 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+                  onClick={() => onOpenInPane(result)}
+                  title="在独立面板打开"
+                >
+                  <PanelRightOpen className="size-3" />
+                  <span>展开面板</span>
+                </Button>
+              ) : null}
+            </div>
           ) : null}
         </div>
       </div>

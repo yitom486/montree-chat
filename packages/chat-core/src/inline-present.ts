@@ -87,7 +87,6 @@ export function planInlinePresent(messages: ChatMessage[], visibleIds: Set<strin
   const slotsByMessage = new Map<string, Map<number, InlinePresentSlot>>()
   const attachedByMessage = new Map<string, ChatMessage[]>()
   const claimedToolIds = new Set<string>()
-  const streamingReferencedToolIds = new Set<string>()
   const available = new Map<string, ChatMessage>()
   const references = new Map<string, InlinePresentPart[]>()
   const resolvedPresentTools = new Map<string, ChatMessage>()
@@ -126,10 +125,7 @@ export function planInlinePresent(messages: ChatMessage[], visibleIds: Set<strin
         if (part.kind !== 'present') continue
         const tool = available.get(part.reference)
         if (!tool) slots.set(part.offset, { state: 'unavailable' })
-        else if (message.streaming) {
-          streamingReferencedToolIds.add(tool.id)
-          slots.set(part.offset, { state: 'streaming' })
-        } else if (claimedToolIds.has(tool.id)) slots.set(part.offset, { state: 'duplicate' })
+        else if (claimedToolIds.has(tool.id)) slots.set(part.offset, { state: 'duplicate' })
         else {
           claimedToolIds.add(tool.id)
           slots.set(part.offset, { state: 'ready', message: tool })
@@ -149,7 +145,7 @@ export function planInlinePresent(messages: ChatMessage[], visibleIds: Set<strin
       }
       if (message.role === 'tool') {
         const verified = resolvedPresentTools.get(message.id)
-        if (verified && !claimedToolIds.has(verified.id) && !streamingReferencedToolIds.has(verified.id)) {
+        if (verified && !claimedToolIds.has(verified.id)) {
           pendingPresent.push(verified)
         }
         continue

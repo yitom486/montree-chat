@@ -42,6 +42,12 @@ export interface GenUiCardProps {
   onSubmit?: (payload: GenerativeSubmitPayload) => void | Promise<void>
   /** 自定义动作回调（非 submit/copy 的 Button.action） */
   onAction?: (action: string, payload?: Record<string, unknown>) => void
+  /** 可选：宿主在卡片标题栏右侧注入实时状态感知动作按钮（如复制/插入文档/存卡） */
+  renderHeaderActions?: (ctx: {
+    result: PresentGenUi
+    state: GenUiState
+    resolvedState: GenUiState
+  }) => ReactNode
   /** 可选：宿主「在副屏/独立工作区打开」回调 */
   onOpenInPane?: (result: PresentGenUi) => void
   /** 可选：Mermaid 图解渲染槽（缺省读取 ChatUiContext.renderMermaid） */
