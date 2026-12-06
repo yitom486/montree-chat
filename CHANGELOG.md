@@ -2,17 +2,20 @@
 
 记录 montree-chat 各包（`@yitom/*`，五包锁步发布）的主要变更。
 
-## [未发布]
+## [0.3.0] - 2026-12-06
 
-- **工程与发版护栏加固**：`scripts/publish.ts` 改为显式拓扑序发布并校验五包锁步版本及 `pkg-v*` tag 一致性（支持 `--check` 预检）；`.github/workflows/publish.yml` 补充 `typecheck`、`lint:ext` 与 `test` 门禁。
-- **依赖与无障碍修复**：统一 `chat-ui` / `chat-session` / `chat` 的 `react`/`react-dom` peer 范围为 `^19.2.0`；为 `@yitom/chat` 补齐可选 peer `@openuidev/react-lang`；`styles.css` 在 `prefers-reduced-motion: reduce` 下同步停止 `.chat-shimmer-text` 动画；`chat-markdown.test.ts` 长文性能用例显式设置 `15_000`ms 超时以匹配 `CHAT_PERF_BUDGET_MS=6000`。
-- **`chat-ui` 阶段一模块化重构**：
-  - 将 `packages/chat-ui/src/` 按功能拆分为 `primitives/`、`chat/`、`markdown/`、`gen-ui/`、`artifacts/`、`mcp-app/`、`legacy/` 与 `headless/`；
-  - 新增细粒度子路径出口 `@yitom/chat-ui/core`、`/markdown`、`/artifacts`、`/mcp-app`（并在 `@yitom/chat` 同步暴露 `./chat-ui/core`、`/markdown`、`/artifacts`、`/mcp-app`）；
-  - 将 `GenerativeSubmitPayload` 迁入 `@yitom/chat-core`、解除 `ChatUiContext` 对 `streamdown` 的类型耦合、抽取共享沙箱组装器 `sandbox-html.ts`、将 `gen-ui-catalog.tsx` 拆分为助手与布局/展示/输入三组文件，并为旧卡 `ComponentUiCard` / `ComponentUiCardLazy` 标注 `@deprecated`。
-- **GenUI 状态持久化与 `callTool` 闭环**：`GenUiCard` 新增 `initialState`、`onStateChange` 与 `onCallTool`（支持 `Button(action: "callTool")` 对 `toolArgs` 中的 `{{expr}}` 求值并将结果写回本地 `state`，驱动 `computed`/`visibleWhen` 实时重算）。
-- **显式任务计划节点关联与内置 `ChatPlanCard`**：`AcpPlanEntry` 扩展 `id` / `dependsOn` / `toolCallIds` / `presentResultIds` / `approvalRequestId` / `detail`，新增 `summarizePlanDetails`、`linkPlanEntriesToMessages` 与 `promotePlan` 时间线选项；新增内置语义化组件 `ChatPlanCard` 并设为 `role: 'plan'` 默认回退渲染。
-- **文档全量同步**：更新根目录 `README.md`、`AGENTS.md`、`CHANGELOG.md` 及 `chat` / `chat-ui` / `chat-core` / `chat-session` 四个包 README 至 `0.2.x` 现行架构。
+- **GenUI 宽容归一化与 Catalog 驱动声明式契约**：
+  - `@yitom/contracts`：`normalizeGenUiSpec` 支持单根嵌套树/嵌套 `children` 自动拍平、高频属性别名归一化、缺省 `root` 自动推断与结构化 `diagnostics`；`GEN_UI_TOOL_INPUT_SCHEMA` / `GEN_UI_PATCH_TOOL_INPUT_SCHEMA` 与 `buildGenUiPresentResult` 同步对齐宽容解析；新增 `GEN_UI_BUILTIN_CATALOG_META`、`buildGenUiToolDescription` 与 `buildGenUiInlinePrompt`；单条表达式长度上限扩展至 `1200` 字符。
+  - `@yitom/chat-ui`：`evaluateGenUiComputed` 支持任意顺序的 `computed` 依赖互相引用、环保护与变量自遮蔽。
+- **正文内联流式 ` ```gen-ui `（JSONL 边说边长）与增量热更新**：
+  - 新增 `parseGenUiStream` / `toInlinePresentGenUi`（逐行增量合入、`op: "remove"` 同步清理父 `children`、单行坏 JSON 隔离跳过、闭合整块 JSON 兜底）；
+  - `chat-core` 新增 `splitInlineContent` / `hasInlineGenUiFence` / `stripInlineGenUiForCopy`，支持未闭合 `gen-ui` 围栏与 Markdown 实时混排及干净复制；
+  - `chat-ui` 新增 `InlineGenUiCard` 与 `GenUiCard` 流式态（`streaming` / `inert` 锁定 / 骨架与尾标 / 非流式期 `patch_ui` 状态防覆写），`AgentMessageBubble` 经 `lazy()` 原生接线，并支持 `renderHeaderActions` 与通过 `mergePresentGenUiMessages` / `applyGenUiPatch` 对工具卡和 `inline-gen-ui-*` 内联卡原地热更新。
+- **统一 `ChatCardHostBridge`、会话轻上下文同步与 `ReactArtifact` 双向桥**：
+  - `chat-core` 新增 `card-host-bridge.ts`（`ChatCardUiContextSnapshot`、`formatUiContextForPrompt`）；`ChatUiContext` / `ChatMessageList` 新增统一 `cardHostBridge`（`GenUiCard`、`InlineGenUiCard`、`McpAppCard` 与 `ReactArtifactCard` 共用）；
+  - `chat-session`：`ChatThread` 新增 `uiContextByCardId`，`createChatSessionStore` 新增值相等短路与原型清洗的 `updateCardUiContext` / `clearCardUiContext` / `getUiContextPrompt`（受 20 卡 LRU 与 4KiB 预算限制），`ChatPanel` 保持 Context 引用稳定并自动联动轻上下文；
+  - `ReactArtifact`：`contracts` 新增 `ReactArtifactBuildError` 与双向沙箱消息校验器，`ArtifactFrame` 新增 150ms 上下文限频、4 路工具并发上限及 `window.montreeArtifact`/`window.montreeHost` 桥接，`ReactArtifactCard` 支持标准化 `onBuildError`；同时为历史 `component-ui` 与 `PresentChapterComparison` 标注 `@deprecated` 收敛至正交 `2+1` 体系。
+- **`chat-ui` 阶段一模块化重构与子路径出口**：拆分为 `primitives/`、`chat/`、`markdown/`、`gen-ui/`、`artifacts/`、`mcp-app/`、`legacy/`、`headless/` 领域目录，新增 `@yitom/chat-ui/core`、`/markdown`、`/artifacts`、`/mcp-app`（并在 `@yitom/chat` 同步暴露）；抽取共享 `sandbox-html.ts`；将 `GenerativeSubmitPayload` 迁入 `@yitom/chat-core`；新增内置语义化任务卡 `ChatPlanCard` 与 `AcpPlanEntry` 工具/产物关联追踪；优化 `explainToolFailure` 对 GenUI 校验失败及开关关闭的友好提示；完善拓扑构建、`typecheck`/`lint:ext`/`test` CI 门禁与五包版本文档。五个 SDK 包锁步发布为 `0.3.0`。
 
 ## [0.2.6] - 2026-12-05
 

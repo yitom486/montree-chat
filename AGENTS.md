@@ -14,15 +14,15 @@
    bun install
    bun run typecheck                  # tsc --noEmit
    bun run lint:ext                   # 原生 ESM 相对导入后缀门禁
-   bun run test -- --maxWorkers=2     # vitest run（当前 70 文件 / 572 用例；长文性能用例可用 CHAT_PERF_BUDGET_MS=6000）
+   bun run test -- --maxWorkers=2     # vitest run（77 文件 / 623 用例；长文性能用例可用 CHAT_PERF_BUDGET_MS=6000）
    bun run build                      # 五包按拓扑序 tsc -b 构建
    bun scripts/publish.ts --check     # 核对五包版本一致与拓扑序
    ```
 3. **提交并推 master**，然后打标签推标签触发发布：
    ```bash
-   git tag pkg-v0.2.6
+   git tag pkg-v0.3.0
    git push origin master
-   git push origin pkg-v0.2.6
+   git push origin pkg-v0.3.0
    ```
 4. **监视到绿**：
    ```bash
@@ -54,6 +54,10 @@ git push origin pkg-v0.2.6
 - `packages/chat-ui/README.md#从其他项目接入`：安装、Tailwind `@source`、必需的主题 token、`ChatMessageList` 受控用法、OpenUI 与业务槽位。
 - `packages/chat-session/README.md`：线程 store、ACP ingest、异步回合与可选 `ChatPanel`。
 - 形态与动效归包，配色归宿主。新增动画时关键帧进 `packages/chat-ui/src/styles.css`（`@layer components`，宿主的 utilities 优先），不要在宿主里复制。
+
+## 0.3.0 变更摘要
+
+- **0.3.0**：`chat-ui` 按六大领域拆分并开放 `./core`/`/markdown`/`/artifacts`/`/mcp-app` 子路径；落地 GenUI 宽容归一化、Catalog 驱动纯声明式描述、`applyGenUiPatch` 增量局部更新、正文内联流式 ` ```gen-ui `（`parseGenUiStream` / `InlineGenUiCard`）、`GenUiCard` 状态持久化与 `callTool` 闭环、`evaluateGenUiComputed` 乱序依赖求值、统一 `ChatCardHostBridge` 与会话级 `uiContextByCardId` 轻上下文同步、`ReactArtifact` 双向沙箱桥与标准化 `onBuildError`，以及内置语义化 `ChatPlanCard` 任务编排与 GenUI 工具校验失败友好提示。
 
 ## 0.2.0 – 0.2.6 变更摘要
 

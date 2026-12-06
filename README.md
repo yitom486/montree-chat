@@ -40,7 +40,7 @@ bun run build       # 按依赖拓扑逐包 emit 到 dist
 
 ```bash
 bun scripts/publish.ts --check   # 本地核对五包版本号锁步与拓扑序
-git tag pkg-v0.2.6 && git push origin pkg-v0.2.6
+git tag pkg-v0.3.0 && git push origin pkg-v0.3.0
 ```
 
 `publish.yml` 在发布前执行 `typecheck`、`lint:ext`、`test` 与 `build`，随后由 `scripts/publish.ts` 校验五包版本一致及 tag 匹配，按依赖拓扑逐包 `npm publish --access public --provenance`（已存在版本自动跳过）。
@@ -48,4 +48,4 @@ git tag pkg-v0.2.6 && git push origin pkg-v0.2.6
 
 ## 发版纪律（锁步）
 
-五个 SDK 包（`contracts`、`chat-core`、`chat-ui`、`chat-session`、`chat`）同版本号一起发（当前 `0.2.x` 对齐），禁止单独发某一个包。原因：跨包共享协议契约与运行时类型实例要求消费树里每个包只有一个副本；版本一旦错开，包管理器就会装出多份实例。外部项目直接消费 `@yitom/chat` 可省去手动维护多包 `overrides`；若仍分别直引子包，消费方需用 `overrides` 将 `@yitom/*` 钉到同一版本。
+五个 SDK 包（`contracts`、`chat-core`、`chat-ui`、`chat-session`、`chat`）同版本号一起发（当前 `0.3.x` 对齐），禁止单独发某一个包。原因：跨包共享协议契约与运行时类型实例要求消费树里每个包只有一个副本；版本一旦错开，包管理器就会装出多份实例。外部项目直接消费 `@yitom/chat` 可省去手动维护多包 `overrides`；若仍分别直引子包，消费方需用 `overrides` 将 `@yitom/*` 钉到同一版本。
