@@ -88,6 +88,21 @@ const RULES: Rule[] = [
     body: '目标章节为未在阅读区打开的外部网页。助手已获取对应链接，可直接使用联网检索或网页抓取工具读取该内容。',
   },
   {
+    test: (raw) => /关闭「生成式 UI」/.test(raw),
+    headline: '已关闭生成式 UI',
+    body: '当前在 Agent 设置中关闭了「生成式 UI」，如需使用交互卡片，可在设置中开启后再试。',
+  },
+  {
+    test: (raw, title) => /montree_render_ui|montree_patch_ui/i.test(title) || /montree_render_ui|montree_patch_ui|gen-ui/.test(raw),
+    headline: '交互卡片校验未通过',
+    body: '这次交互界面参数未通过格式校验，助手通常会自动修正并重新生成；若未自动恢复，可再发一次请求。',
+  },
+  {
+    test: (raw) => /工具参数无效|invalid.?params|schema validation|maxLength|must NOT have|validation failed/i.test(raw),
+    headline: '工具参数校验未通过',
+    body: '本次工具调用的参数不符合格式要求，助手通常会自动调整参数后重试。',
+  },
+  {
     test: (raw, title) => /montree_read|mcp\.montree\.montree_read/i.test(title) || /montree_read/.test(raw),
     headline: '未能读取阅读内容',
     body: '这次没能从当前阅读内容取到数据。请确认文档已打开且页面已加载完成，然后再问一次。',

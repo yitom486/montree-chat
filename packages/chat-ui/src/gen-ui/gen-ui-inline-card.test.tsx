@@ -171,4 +171,52 @@ describe('InlineGenUiCard', () => {
     expect(container.textContent).toContain('Patch 后内联卡')
     expect(container.textContent).toContain('88')
   })
+
+  it('hides renderHeaderActions while actively streaming and shows them once closed', () => {
+    const raw = [
+      '{"meta":{"title":"流式操作卡","root":"r"}}',
+      '{"state":{"count":5}}',
+      '{"id":"r","type":"Text","props":{"content":"内容"}}',
+      '',
+    ].join('\n')
+    const renderHeaderActions = vi.fn(({ result, state }: { result: { title: string }; state: Record<string, unknown> }) =>
+      createElement('button', { 'data-testid': 'inline-header-action', type: 'button' }, `${result.title}:${String(state.count)}`),
+    )
+
+    act(() => {
+      root.render(
+        createElement(InlineGenUiCard, {
+          cardId: 'inline-card-3',
+          raw,
+          closed: false,
+          streaming: true,
+          renderHeaderActions: renderHeaderActions as never,
+        }),
+      )
+    })
+    expect(container.querySelector('[data-testid="inline-header-action"]')).toBeNull()
+    expect(renderHeaderActions).not.toHaveBeenCalled()
+
+    act(() => {
+      root.render(
+        createElement(InlineGenUiCard, {
+          cardId: 'inline-card-3',
+          raw,
+          closed: true,
+          streaming: false,
+          renderHeaderActions: renderHeaderActions as never,
+        }),
+      )
+    })
+    const actionBtn = container.querySelector('[data-testid="inline-header-action"]')
+    expect(actionBtn).not.toBeNull()
+    expect(actionBtn?.textContent).toBe('流式操作卡:5')
+    expect(renderHeaderActions).toHaveBeenCalledWith(
+      expect.objectContaining({
+        result: expect.objectContaining({ id: 'inline-card-3', title: '流式操作卡' }),
+        state: { count: 5 },
+        resolvedState: { count: 5 },
+      }),
+    )
+  })
 })

@@ -22,6 +22,7 @@ export interface InlineGenUiCardProps extends InlineGenUiRenderProps {
   onCallTool?: GenUiCardProps['onCallTool']
   onAction?: (action: string, payload?: Record<string, unknown>) => void
   onStateChange?: GenUiCardProps['onStateChange']
+  renderHeaderActions?: GenUiCardProps['renderHeaderActions']
   initialState?: GenUiState
   bare?: boolean
   zoomable?: boolean
@@ -46,6 +47,7 @@ export function InlineGenUiCard({
   onCallTool,
   onAction,
   onStateChange,
+  renderHeaderActions,
   initialState,
   bare,
   zoomable,
@@ -177,6 +179,7 @@ export function InlineGenUiCard({
       onSubmit={onSubmit}
       onCallTool={effectiveOnCallTool}
       onAction={effectiveOnAction}
+      renderHeaderActions={isStreaming ? undefined : renderHeaderActions}
       renderMermaid={renderMermaid}
       bare={bare}
       zoomable={zoomable}

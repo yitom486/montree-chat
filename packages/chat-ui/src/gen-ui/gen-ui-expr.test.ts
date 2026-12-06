@@ -44,4 +44,38 @@ describe('gen-ui-expr safe local evaluator', () => {
     expect(evaluateGenUiExpr('obj.constructor', scope)).toBeUndefined()
     expect(evaluateGenUiExpr('1 + (2 *', scope)).toBeUndefined()
   })
+
+  it('evaluates out-of-order computed dependencies, protects against cycles, allows self-shadowing, and supports >400 char expressions', () => {
+    const outOfOrder = evaluateGenUiComputed(
+      {
+        total: 'subtotal + tax',
+        tax: 'round(subtotal * 0.1, 2)',
+        subtotal: 'qps * 2',
+      },
+      { qps: 50 },
+    )
+    expect(outOfOrder.subtotal).toBe(100)
+    expect(outOfOrder.tax).toBe(10)
+    expect(outOfOrder.total).toBe(110)
+
+    const cyclic = evaluateGenUiComputed(
+      {
+        a: 'b + 1',
+        b: 'a + 1',
+        ok: 'qps * 3',
+      },
+      { qps: 50 },
+    )
+    expect(cyclic.ok).toBe(150)
+    expect(cyclic.a).toBeUndefined()
+    expect(cyclic.b).toBeUndefined()
+
+    const shadowed = evaluateGenUiComputed({ count: 'count + 1' }, { count: 5 })
+    expect(shadowed.count).toBe(6)
+
+    const longExpr = Array.from({ length: 130 }, () => '1').join(' + ')
+    expect(longExpr.length).toBeGreaterThan(400)
+    const longScope = evaluateGenUiComputed({ total: longExpr }, {})
+    expect(longScope.total).toBe(130)
+  })
 })

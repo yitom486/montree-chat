@@ -55,5 +55,20 @@ describe('explainToolFailure', () => {
     expect(r.headline).toContain('联网读取')
     expect(r.body).toContain('联网检索')
   })
+
+  it('GenUI 校验失败与开关关闭不再误报为文档加载提示', () => {
+    const r = explainToolFailure('schema validation failed: maxLength', 'mcp_montree_montree_render_ui')
+    expect(r.headline).toBe('交互卡片校验未通过')
+    expect(r.body).not.toMatch(/打开文档/)
+
+    const disabled = explainToolFailure(
+      '当前已在 Agent 配置中关闭「生成式 UI」，无法调用 montree_render_ui。',
+      'mcp_montree_montree_render_ui',
+    )
+    expect(disabled.headline).toBe('已关闭生成式 UI')
+
+    const genericSchema = explainToolFailure('工具参数无效：maxLength exceeded', 'custom_tool')
+    expect(genericSchema.headline).toBe('工具参数校验未通过')
+  })
 })
 

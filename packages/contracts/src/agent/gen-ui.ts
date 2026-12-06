@@ -15,7 +15,7 @@ export const GEN_UI_MAX_ID_CHARS = 80
 export const GEN_UI_MAX_TEXT_CHARS = 8000
 export const GEN_UI_MAX_SUBMIT_BYTES = 8 * 1024
 export const GEN_UI_MAX_COMPUTED = 32
-export const GEN_UI_MAX_EXPR_CHARS = 400
+export const GEN_UI_MAX_EXPR_CHARS = 1200
 
 export const GEN_UI_BUILTIN_TYPES = [
   'Stack',
@@ -816,7 +816,7 @@ export const GEN_UI_TOOL_INPUT_SCHEMA = {
           type: { type: 'string', maxLength: 80 },
           props: { type: 'object' },
           children: GEN_UI_FORGIVING_CHILDREN_SCHEMA,
-          visibleWhen: { type: 'string', maxLength: 400, description: '可选本地条件显隐表达式（如 "p95 > threshold"）' },
+          visibleWhen: { type: 'string', maxLength: GEN_UI_MAX_EXPR_CHARS, description: '可选本地条件显隐表达式（如 "p95 > threshold"）' },
         },
         required: ['type'],
       },
@@ -825,12 +825,12 @@ export const GEN_UI_TOOL_INPUT_SCHEMA = {
     type: { type: 'string', maxLength: 80, description: '可选：单根嵌套模式下的根组件类型' },
     props: { type: 'object', description: '可选：单根嵌套模式下的根组件属性' },
     children: GEN_UI_FORGIVING_CHILDREN_SCHEMA,
-    visibleWhen: { type: 'string', maxLength: 400, description: '可选：单根嵌套模式下的根元素条件显隐表达式' },
+    visibleWhen: { type: 'string', maxLength: GEN_UI_MAX_EXPR_CHARS, description: '可选：单根嵌套模式下的根元素条件显隐表达式' },
     state: { type: 'object', description: '可选初始交互状态（按控件 id 映射）' },
     computed: {
       type: 'object',
-      description: '可选本地 0ms 实时衍生计算映射：{ [key]: "expr" }，支持算术/比较/逻辑/三元及 has/count/sum/min/max/clamp/round/abs/if',
-      additionalProperties: { type: 'string', maxLength: 400 },
+      description: '可选本地 0ms 实时衍生计算映射：{ [key]: "expr" }，支持算术/比较/逻辑/三元及 has/count/sum/min/max/clamp/round/abs/if；各 computed 键可按任意顺序互相引用（复杂公式建议拆成多个中间键，单条 ≤ 1200 字符）',
+      additionalProperties: { type: 'string', maxLength: GEN_UI_MAX_EXPR_CHARS },
     },
     submitLabel: { type: 'string', maxLength: 120, description: '可选默认提交按钮文案' },
   },
@@ -848,7 +848,7 @@ export const GEN_UI_PATCH_TOOL_INPUT_SCHEMA = {
     computed: {
       type: 'object',
       description: '可选：更新或删除（传 null）computed 表达式',
-      additionalProperties: { type: ['string', 'null'], maxLength: 400 },
+      additionalProperties: { type: ['string', 'null'], maxLength: GEN_UI_MAX_EXPR_CHARS },
     },
     upsertElements: {
       type: 'object',
@@ -859,7 +859,7 @@ export const GEN_UI_PATCH_TOOL_INPUT_SCHEMA = {
           type: { type: 'string', maxLength: 80 },
           props: { type: 'object' },
           children: GEN_UI_FORGIVING_CHILDREN_SCHEMA,
-          visibleWhen: { type: 'string', maxLength: 400 },
+          visibleWhen: { type: 'string', maxLength: GEN_UI_MAX_EXPR_CHARS },
         },
         required: ['type'],
       },

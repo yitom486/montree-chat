@@ -3,7 +3,7 @@
  * 供 `GenUiCard` 在客户端 0ms 实时联动计算衍生指标、图表数据与条件显隐。
  */
 
-const MAX_TOKENS = 256
+const MAX_TOKENS = 512
 const MAX_DEPTH = 24
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
@@ -436,24 +436,102 @@ export function evaluateGenUiExpr(expr: string, scope: Record<string, unknown>):
   }
 }
 
+function extractComputedDeps(
+  tokens: Token[],
+  computedKeys: Set<string>,
+  selfKey: string,
+): string[] {
+  const deps: string[] = []
+  const seen = new Set<string>()
+  for (let i = 0; i < tokens.length; i += 1) {
+    const tok = tokens[i]!
+    if (tok.kind !== 'ident') continue
+    const name = tok.value
+    if (name === selfKey || name === 'true' || name === 'false' || name === 'null') continue
+    const prev = i > 0 ? tokens[i - 1] : undefined
+    const next = i + 1 < tokens.length ? tokens[i + 1] : undefined
+    if (prev?.kind === 'punct' && prev.value === '.') continue
+    if (next?.kind === 'punct' && next.value === '(') continue
+    if (computedKeys.has(name) && !seen.has(name)) {
+      seen.add(name)
+      deps.push(name)
+    }
+  }
+  return deps
+}
+
 export function evaluateGenUiComputed(
   computed: Record<string, string> | undefined,
   state: Record<string, unknown>,
 ): Record<string, unknown> {
   if (!computed) return state
   const scope: Record<string, unknown> = { ...state }
-  for (const [key, expr] of Object.entries(computed).slice(0, 32)) {
-    if (!key || FORBIDDEN_KEYS.has(key) || typeof expr !== 'string') continue
-    const val = evaluateGenUiExpr(expr, scope)
-    if (typeof val === 'number') {
-      if (Number.isFinite(val)) scope[key] = val
-    } else if (
-      typeof val === 'string' ||
-      typeof val === 'boolean' ||
-      val === null ||
-      Array.isArray(val)
-    ) {
-      scope[key] = val
+  const entries = Object.entries(computed)
+    .slice(0, 32)
+    .filter(([key, expr]) => Boolean(key && !FORBIDDEN_KEYS.has(key) && typeof expr === 'string' && expr.trim()))
+  if (entries.length === 0) return scope
+
+  const computedKeys = new Set(entries.map(([key]) => key))
+  const tokenMap = new Map<string, Token[]>()
+  const depsMap = new Map<string, string[]>()
+
+  for (const [key, expr] of entries) {
+    try {
+      const tokens = tokenize(expr.trim())
+      tokenMap.set(key, tokens)
+      depsMap.set(key, extractComputedDeps(tokens, computedKeys, key))
+    } catch {
+      // Skip malformed expression without poisoning sibling keys
+    }
+  }
+
+  const visitState = new Map<string, 0 | 1 | 2>()
+  const cycleKeys = new Set<string>()
+  const ordered: string[] = []
+
+  const visit = (key: string): void => {
+    const st = visitState.get(key) ?? 0
+    if (st === 2) return
+    if (st === 1) {
+      cycleKeys.add(key)
+      return
+    }
+    visitState.set(key, 1)
+    for (const dep of depsMap.get(key) ?? []) {
+      const depState = visitState.get(dep) ?? 0
+      if (depState === 1) {
+        cycleKeys.add(dep)
+        cycleKeys.add(key)
+        continue
+      }
+      visit(dep)
+      if (cycleKeys.has(dep)) cycleKeys.add(key)
+    }
+    visitState.set(key, 2)
+    if (!cycleKeys.has(key)) ordered.push(key)
+  }
+
+  for (const [key] of entries) {
+    if (tokenMap.has(key)) visit(key)
+  }
+
+  for (const key of ordered) {
+    const tokens = tokenMap.get(key)
+    if (!tokens) continue
+    try {
+      const val = new ExprParser(tokens, scope).parse(0)
+      if (typeof val === 'number') {
+        if (Number.isFinite(val)) scope[key] = val
+      } else if (
+        typeof val === 'string' ||
+        typeof val === 'boolean' ||
+        val === null ||
+        Array.isArray(val)
+      ) {
+        scope[key] = val
+      }
+    } catch {
+      // Runtime parse failure skips only this key
     }
   }
   return scope
