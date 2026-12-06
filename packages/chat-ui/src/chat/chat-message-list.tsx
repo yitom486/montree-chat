@@ -659,6 +659,7 @@ export const ChatMessageList = memo(function ChatMessageList(
                     key={item.key}
                     message={item.message}
                     inlinePresentSlots={inlinePresent.slotsByMessage.get(item.message.id)}
+                    inlineGenUiPatches={inlinePresent.inlineGenUiPatches}
                     attachedPresentMessages={inlinePresent.attachedByMessage.get(item.message.id)}
                     suppressPresentResult={inlinePresent.claimedToolIds.has(item.message.id)}
                     runStatus={runStatus}

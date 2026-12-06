@@ -45,6 +45,7 @@ describe('parseGenUiStream', () => {
     const res = parseGenUiStream(raw, { closed: true })
     expect(res.failed).toBe(false)
     expect(res.spec?.elements.a?.props?.content).toBe('Alias works')
+    expect(res.spec?.elements.root?.children).toEqual(['a'])
     expect(res.diagnostics.some((d) => d.path === 'line:2')).toBe(true)
   })
 

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  GEN_UI_PATCH_TOOL_INPUT_SCHEMA,
+  GEN_UI_TOOL_INPUT_SCHEMA,
   applyGenUiPatch,
   applyPresentGenUiPatch,
   buildGenUiInlinePrompt,
@@ -245,5 +247,22 @@ describe('gen-ui contract & tolerant validation', () => {
     expect(applied.value.id).toBe('present-gen-ui-fixed01')
     expect(applied.value.title).toBe('更新后看板')
     expect(applied.value.spec.state?.threshold).toBe(90)
+  })
+
+  it('aligns GEN_UI schemas and buildGenUiPresentResult with forgiving single-root and nested children inputs', () => {
+    expect(GEN_UI_TOOL_INPUT_SCHEMA.required).toEqual(['title'])
+    expect(GEN_UI_TOOL_INPUT_SCHEMA.properties.elements.additionalProperties.properties.children).toHaveProperty('anyOf')
+    expect(GEN_UI_PATCH_TOOL_INPUT_SCHEMA.properties.upsertElements.additionalProperties.properties.children).toHaveProperty('anyOf')
+
+    const singleRootEnvelope = buildGenUiPresentResult({
+      title: '单根嵌套卡',
+      type: 'Stack',
+      children: [{ type: 'Text', props: { text: 'ok' } }],
+    })
+    expect(singleRootEnvelope.ok).toBe(true)
+    if (!singleRootEnvelope.ok) return
+    expect(singleRootEnvelope.value.spec.root).toBe('root')
+    const cId = singleRootEnvelope.value.spec.elements.root?.children?.[0]
+    expect(cId && singleRootEnvelope.value.spec.elements[cId]?.props?.content).toBe('ok')
   })
 })

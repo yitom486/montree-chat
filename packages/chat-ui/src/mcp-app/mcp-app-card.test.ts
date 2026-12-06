@@ -206,4 +206,28 @@ describe('McpAppCard', () => {
       }),
     )
   })
+
+  it('rebinds bridge capabilities when onCallTool is added dynamically after mount', async () => {
+    act(() => {
+      root.render(createElement(McpAppCard, { result: makeAppResult() }))
+    })
+    const onCallTool = vi.fn(async () => ({ content: [{ type: 'text', text: 'late-ok' }] }))
+    act(() => {
+      root.render(createElement(McpAppCard, { result: makeAppResult(), onCallTool }))
+    })
+    const iframe = container.querySelector('iframe[data-testid="mcp-app-frame"]') as HTMLIFrameElement
+    const fakeWin = { postMessage: vi.fn() } as unknown as Window
+    Object.defineProperty(iframe, 'contentWindow', { value: fakeWin, configurable: true })
+
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          source: fakeWin,
+          data: { jsonrpc: '2.0', id: 31, method: 'tools/call', params: { name: 'late.tool', arguments: {} } },
+        }),
+      )
+      await Promise.resolve()
+    })
+    expect(onCallTool).toHaveBeenCalledWith('late.tool', {})
+  })
 })

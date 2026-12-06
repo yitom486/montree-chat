@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react'
+import { useMemo, useRef, type ReactNode } from 'react'
 import {
   AgentPermissionCard,
   ChatActivityGroup,
@@ -14,7 +14,12 @@ import {
   type ChatSlashCommand,
   type GenerativeSubmitPayload,
 } from '@yitom/chat-ui'
-import { timelineRendersInlineApproval, type AcpPlanEntry, type ChatMessage } from '@yitom/chat-core'
+import {
+  mergePresentGenUiMessages,
+  timelineRendersInlineApproval,
+  type AcpPlanEntry,
+  type ChatMessage,
+} from '@yitom/chat-core'
 import type { ChatSessionStore } from '../session/store.js'
 import { useActiveThread, useChatActions, useChatSessionStore } from '../session/use-chat-session.js'
 import { ChatComposer } from './ChatComposer.js'
@@ -143,18 +148,27 @@ export function ChatPanel({
   const thread = useActiveThread(store)
   const actions = useChatActions(store)
   const parentUiContext = useChatUiContext()
+  const activeThreadIdRef = useRef(thread?.id)
+  activeThreadIdRef.current = thread?.id
 
   const panelUiContext = useMemo(() => {
     const parentBridge = parentUiContext.cardHostBridge
     const mergedBridge: ChatCardHostBridge = {
       ...(parentBridge ?? {}),
       ...(cardHostBridge ?? {}),
-      getInitialCardState: (cardId: string) =>
-        cardHostBridge?.getInitialCardState?.(cardId) ??
-        parentBridge?.getInitialCardState?.(cardId) ??
-        thread?.uiContextByCardId?.[cardId]?.state,
+      getInitialCardState: (cardId: string) => {
+        const direct = cardHostBridge?.getInitialCardState?.(cardId)
+        if (direct !== undefined) return direct
+        const fromParent = parentBridge?.getInitialCardState?.(cardId)
+        if (fromParent !== undefined) return fromParent
+        const tid = activeThreadIdRef.current
+        const currentThread = tid
+          ? store.getState().threads.find((t) => t.id === tid)
+          : undefined
+        return currentThread?.uiContextByCardId?.[cardId]?.state
+      },
       onUpdateModelContext: (snapshot) => {
-        store.updateCardUiContext(snapshot, thread?.id)
+        store.updateCardUiContext(snapshot, activeThreadIdRef.current)
         cardHostBridge?.onUpdateModelContext?.(snapshot)
         parentBridge?.onUpdateModelContext?.(snapshot)
       },
@@ -163,9 +177,13 @@ export function ChatPanel({
       ...parentUiContext,
       cardHostBridge: mergedBridge,
     }
-  }, [cardHostBridge, parentUiContext, store, thread?.id, thread?.uiContextByCardId])
+  }, [cardHostBridge, parentUiContext, store])
 
   const messages = thread?.feed.messages ?? EMPTY_MESSAGES
+  const inlineGenUiPatches = useMemo(
+    () => mergePresentGenUiMessages(messages).inlineGenUiPatches,
+    [messages],
+  )
   const timeline = useChatTimeline(messages, {
     pendingToolCallId: state.pendingPermission?.toolCallId ?? null,
     scopeKey: thread?.id ?? 'default',
@@ -229,6 +247,7 @@ export function ChatPanel({
             <ChatMessageBubble
               key={item.key}
               message={item.message}
+              inlineGenUiPatches={inlineGenUiPatches}
               threadId={thread?.id}
               theme={theme}
               pendingPermission={state.pendingPermission}

@@ -3,6 +3,7 @@ import {
   parseGenUiStream,
   parsePresentResult,
   type PresentGenUi,
+  type PresentGenUiPatchEnvelope,
 } from '@yitom/contracts'
 import type { ChatMessage } from './chat-message.js'
 import { extractGenUiPatchEnvelope, extractPresentJsonEnvelope } from './parse-present-result.js'
@@ -177,11 +178,13 @@ function resolvePresentToolMessage(message: ChatMessage): ChatMessage | null {
 export function mergePresentGenUiMessages(messages: ChatMessage[]): {
   messages: ChatMessage[]
   patchToolIds: Set<string>
+  inlineGenUiPatches: Map<string, PresentGenUiPatchEnvelope[]>
 } {
   const out = [...messages]
   const baseIndexByGenUiId = new Map<string, number>()
   const resolvedGenUiByIdx = new Map<number, PresentGenUi>()
   const patchToolIds = new Set<string>()
+  const inlineGenUiPatches = new Map<string, PresentGenUiPatchEnvelope[]>()
 
   for (let i = 0; i < out.length; i += 1) {
     const message = out[i]!
@@ -208,31 +211,40 @@ export function mergePresentGenUiMessages(messages: ChatMessage[]): {
     if (!patchEnv) continue
 
     const targetIdx = baseIndexByGenUiId.get(patchEnv.targetId)
-    if (targetIdx === undefined) continue
-    const targetGenUi = resolvedGenUiByIdx.get(targetIdx)
-    if (!targetGenUi) continue
+    if (targetIdx !== undefined) {
+      const targetGenUi = resolvedGenUiByIdx.get(targetIdx)
+      if (!targetGenUi) continue
 
-    const applied = applyPresentGenUiPatch(targetGenUi, patchEnv)
-    if (!applied.ok) continue
+      const applied = applyPresentGenUiPatch(targetGenUi, patchEnv)
+      if (!applied.ok) continue
 
-    const baseMsg = out[targetIdx]!
-    out[targetIdx] = { ...baseMsg, presentResult: applied.value }
-    resolvedGenUiByIdx.set(targetIdx, applied.value)
-    patchToolIds.add(message.id)
+      const baseMsg = out[targetIdx]!
+      out[targetIdx] = { ...baseMsg, presentResult: applied.value }
+      resolvedGenUiByIdx.set(targetIdx, applied.value)
+      patchToolIds.add(message.id)
+      continue
+    }
+
+    if (patchEnv.targetId.startsWith('inline-gen-ui-')) {
+      const list = inlineGenUiPatches.get(patchEnv.targetId) ?? []
+      list.push(patchEnv)
+      inlineGenUiPatches.set(patchEnv.targetId, list)
+      patchToolIds.add(message.id)
+    }
   }
 
-  return { messages: out, patchToolIds }
+  return { messages: out, patchToolIds, inlineGenUiPatches }
 }
 
 /**
  * Resolve within a user turn:
- * 1) Apply in-place `gen-ui-patch` / same-ID `PresentGenUi` merges without duplicating cards.
+ * 1) Apply in-place `gen-ui-patch` / same-ID `PresentGenUi` merges (including `inline-gen-ui-*` cards) without duplicating cards.
  * 2) Explicit `montree-present` fences place either `MontreePresentResult` (`id`) or `diagramId` between paragraphs.
  * 3) Unclaimed completed `MontreePresentResult` cards auto-attach to the turn's finished visible assistant reply
  *    instead of staying isolated in tool-call cards above the answer.
  */
 export function planInlinePresent(messages: ChatMessage[], visibleIds: Set<string>) {
-  const { messages: mergedMessages, patchToolIds } = mergePresentGenUiMessages(messages)
+  const { messages: mergedMessages, patchToolIds, inlineGenUiPatches } = mergePresentGenUiMessages(messages)
   const slotsByMessage = new Map<string, Map<number, InlinePresentSlot>>()
   const attachedByMessage = new Map<string, ChatMessage[]>()
   const claimedToolIds = new Set<string>(patchToolIds)
@@ -319,5 +331,5 @@ export function planInlinePresent(messages: ChatMessage[], visibleIds: Set<strin
     }
   }
 
-  return { slotsByMessage, attachedByMessage, claimedToolIds }
+  return { slotsByMessage, attachedByMessage, claimedToolIds, inlineGenUiPatches }
 }

@@ -446,4 +446,67 @@ describe('ChatPanel 共享工作记录接线', () => {
     expect(store.getUiContextPrompt()).toContain('panel-gen-card-1')
     expect(store.getUiContextPrompt()).toContain('qps=150')
   })
+
+  it('keeps ChatUiContext reference stable on uiContext updates and applies patch_ui to inline gen-ui cards', async () => {
+    const store = createChatSessionStore(harness())
+    const { useChatUiContext } = await import('@yitom/chat-ui')
+    const seenContexts = new Set<unknown>()
+    const seenBridges = new Set<unknown>()
+    const Probe = () => {
+      const ctx = useChatUiContext()
+      seenContexts.add(ctx)
+      seenBridges.add(ctx.cardHostBridge)
+      return h('span', { 'data-testid': 'ctx-probe', 'data-has-bridge': String(Boolean(ctx.cardHostBridge)) })
+    }
+
+    store.appendUser('生成流式内联卡并改参数')
+    store.beginReply()
+    const inlineText = '分析：\n\n```gen-ui\n{"meta":{"title":"内联成本卡"}}\n{"state":{"qps":60}}\n{"id":"root","type":"Metric","props":{"label":"QPS","value":"{{qps}}"}}\n```'
+    store.ingestTextChunk(inlineText)
+    store.finishTurn()
+    const agentMsg = store.getState().threads[0]!.feed.messages.find((m) => m.role === 'agent')!
+    const offset = inlineText.indexOf('```gen-ui')
+    const inlineCardId = `inline-gen-ui-${agentMsg.id}-${offset}`
+
+    store.ingestToolCall({
+      toolCallId: 't-patch-inline',
+      title: 'patch_ui',
+      status: 'completed',
+      contentText: JSON.stringify({
+        schemaVersion: 1,
+        kind: 'gen-ui-patch',
+        targetId: inlineCardId,
+        patch: { title: '内联已热更新', state: { qps: 240 } },
+      }),
+    })
+
+    const container = mountPanel({
+      store,
+      runtimes: RUNTIMES,
+      renderMessageExtras: (m) => (m.role === 'agent' ? h(Probe) : null),
+    })
+
+    await vi.waitFor(
+      () => {
+        expect(container.querySelector('[data-testid="gen-ui-card"]')).not.toBeNull()
+        expect(container.textContent).toContain('内联已热更新')
+        expect(container.textContent).toContain('240')
+      },
+      { timeout: 15000 },
+    )
+
+    expect(seenContexts.size).toBe(1)
+    expect(seenBridges.size).toBe(1)
+    act(() => {
+      store.updateCardUiContext({
+        cardId: inlineCardId,
+        kind: 'gen-ui',
+        state: { qps: 260 },
+        updatedAt: 9999,
+      })
+    })
+    // panelUiContext 与 cardHostBridge 引用保持完全稳定，不因 uiContextByCardId 变更而换新引用
+    expect(seenContexts.size).toBe(1)
+    expect(seenBridges.size).toBe(1)
+  })
 })

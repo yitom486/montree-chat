@@ -201,5 +201,21 @@ describe('in-place PresentGenUi patch & replacement merging', () => {
     expect(plannedCrossTurn.attachedByMessage.get('a1')?.[0]?.presentResult?.title).toBe('整卡升级')
     expect(plannedCrossTurn.attachedByMessage.get('a2')).toBeUndefined()
     expect(plannedCrossTurn.claimedToolIds.has('t3')).toBe(true)
+
+    const inlinePatchTool: ChatMessage = {
+      ...msg('t-inline-patch', 'tool'),
+      toolCallId: 'c-inline-patch',
+      toolStatus: 'completed',
+      toolContentText: JSON.stringify({
+        schemaVersion: 1,
+        kind: 'gen-ui-patch',
+        targetId: 'inline-gen-ui-a1-10',
+        patch: { title: '热更新内联卡', state: { qps: 300 } },
+      }),
+    }
+    const inlinePlan = plan([user, inlinePatchTool, msg('a1', 'agent', '正文')])
+    expect(inlinePlan.claimedToolIds.has('t-inline-patch')).toBe(true)
+    expect(inlinePlan.inlineGenUiPatches.get('inline-gen-ui-a1-10')?.length).toBe(1)
+    expect(inlinePlan.inlineGenUiPatches.get('inline-gen-ui-a1-10')?.[0]?.patch.state).toEqual({ qps: 300 })
   })
 })

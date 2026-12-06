@@ -998,6 +998,43 @@ describe('GenUiCard', () => {
         state: { qps: 300 },
       }),
     )
+
+    // 回归 #2：非流式期收到 patch_ui 变更 spec.state 时，应使用新 patch 值而不是被旧的 getInitialCardState(120) 覆写
+    const getStaleExternal = vi.fn(() => ({ qps: 70 }))
+    const initialCard: PresentGenUi = {
+      schemaVersion: 1,
+      kind: 'gen-ui',
+      id: 'g-patch-override-1',
+      title: '热更新测试',
+      spec: {
+        root: 'm1',
+        state: { qps: 50 },
+        elements: { m1: { type: 'Metric', props: { label: 'QPS', value: '{{qps}}' } } },
+      },
+    }
+    act(() => {
+      root.render(
+        createElement(ChatUiProvider, {
+          value: { cardHostBridge: { getInitialCardState: getStaleExternal } },
+          children: createElement(GenUiCard, { result: initialCard }),
+        }),
+      )
+    })
+    expect(container.textContent).toContain('70')
+
+    const patchedCard: PresentGenUi = {
+      ...initialCard,
+      spec: { ...initialCard.spec, state: { qps: 90 } },
+    }
+    act(() => {
+      root.render(
+        createElement(ChatUiProvider, {
+          value: { cardHostBridge: { getInitialCardState: getStaleExternal } },
+          children: createElement(GenUiCard, { result: patchedCard, streaming: false }),
+        }),
+      )
+    })
+    expect(container.textContent).toContain('90')
   })
 })
 

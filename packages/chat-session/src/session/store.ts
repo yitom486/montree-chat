@@ -12,7 +12,7 @@ import {
   type ChatFeedToolCall,
   type ChatMessage,
 } from '@yitom/chat-core'
-import { DEFAULT_ACP_RUNTIME_ID } from '@yitom/contracts'
+import { DEFAULT_ACP_RUNTIME_ID, sanitizeGenUiRecord } from '@yitom/contracts'
 import type {
   ChatConnectionStatus,
   ChatModelConfig,
@@ -56,6 +56,43 @@ function titleFromUserText(text: string): string {
   const t = text.replace(/\s+/g, ' ').trim()
   if (!t) return CHAT_SESSION_NEW_TITLE
   return t.length > 36 ? `${t.slice(0, 36)}…` : t
+}
+
+function jsonValueEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true
+  if (typeof a !== typeof b || a === null || b === null) return false
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
+    for (let i = 0; i < a.length; i += 1) {
+      if (!jsonValueEqual(a[i], b[i])) return false
+    }
+    return true
+  }
+  if (typeof a === 'object' && typeof b === 'object') {
+    const recA = a as Record<string, unknown>
+    const recB = b as Record<string, unknown>
+    const keysA = Object.keys(recA)
+    const keysB = Object.keys(recB)
+    if (keysA.length !== keysB.length) return false
+    for (const k of keysA) {
+      if (!Object.prototype.hasOwnProperty.call(recB, k) || !jsonValueEqual(recA[k], recB[k])) {
+        return false
+      }
+    }
+    return true
+  }
+  return false
+}
+
+function areCardSnapshotsEquivalent(
+  a: ChatCardUiContextSnapshot | undefined,
+  b: ChatCardUiContextSnapshot,
+): boolean {
+  if (!a) return false
+  if (a.cardId !== b.cardId || a.kind !== b.kind || a.title !== b.title || a.summary !== b.summary) {
+    return false
+  }
+  return jsonValueEqual(a.state, b.state)
 }
 
 function emptyFeed(): ChatFeedState {
@@ -610,6 +647,7 @@ export function createChatSessionStore(opts: CreateChatSessionStoreOptions = {})
       if (!target || !snapshot || typeof snapshot.cardId !== 'string') return
       const cardId = snapshot.cardId.trim()
       if (!cardId) return
+      const sanitizedState = snapshot.state !== undefined ? sanitizeGenUiRecord(snapshot.state) : undefined
       const normalized: ChatCardUiContextSnapshot = {
         cardId,
         kind: snapshot.kind,
@@ -619,8 +657,8 @@ export function createChatSessionStore(opts: CreateChatSessionStoreOptions = {})
         ...(typeof snapshot.summary === 'string' && snapshot.summary.trim()
           ? { summary: snapshot.summary.trim() }
           : {}),
-        ...(snapshot.state && typeof snapshot.state === 'object' && !Array.isArray(snapshot.state)
-          ? { state: { ...snapshot.state } }
+        ...(sanitizedState && Object.keys(sanitizedState).length > 0
+          ? { state: sanitizedState }
           : {}),
         updatedAt:
           typeof snapshot.updatedAt === 'number' && Number.isFinite(snapshot.updatedAt)
@@ -639,6 +677,10 @@ export function createChatSessionStore(opts: CreateChatSessionStoreOptions = {})
           updatedAt: normalized.updatedAt,
         }
         if (encoder.encode(JSON.stringify(bounded)).byteLength > CHAT_UI_CONTEXT_MAX_BYTES) return
+      }
+
+      if (areCardSnapshotsEquivalent(target.uiContextByCardId?.[cardId], bounded)) {
+        return
       }
 
       const nextMap: Record<string, ChatCardUiContextSnapshot> = {

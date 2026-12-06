@@ -100,6 +100,10 @@ function McpAppFrameSurface({
 
   const bridgeRef = useRef<ReturnType<typeof createMcpAppBridge> | null>(null)
 
+  const hasOpenLink = Boolean(onOpenLink)
+  const hasCallTool = Boolean(onCallTool)
+  const hasUpdateModelContext = Boolean(onUpdateModelContext)
+
   useEffect(() => {
     const bridge = createMcpAppBridge({
       hostName: 'Montree',
@@ -126,11 +130,13 @@ function McpAppFrameSurface({
       },
       onCloseZoom: () => zoomRef.current?.close(),
       onGuestMessage: (text) => callbacksRef.current.onGuestMessage(text),
-      onOpenLink: (url) => callbacksRef.current.onOpenLink?.(url),
-      onCallTool: callbacksRef.current.onCallTool
+      onOpenLink: hasOpenLink ? (url) => callbacksRef.current.onOpenLink?.(url) : undefined,
+      onCallTool: hasCallTool
         ? (name, args) => callbacksRef.current.onCallTool!(name, args)
         : undefined,
-      onUpdateModelContext: (params) => callbacksRef.current.onUpdateModelContext?.(params),
+      onUpdateModelContext: hasUpdateModelContext
+        ? (params) => callbacksRef.current.onUpdateModelContext?.(params)
+        : undefined,
       minHeight: ARTIFACT_HEIGHT_MIN,
       maxHeight: ARTIFACT_HEIGHT_MAX,
     })
@@ -146,7 +152,7 @@ function McpAppFrameSurface({
       bridge.teardown()
       bridgeRef.current = null
     }
-  }, [result.toolInput, result.toolResult, rerunNonce])
+  }, [result.toolInput, result.toolResult, rerunNonce, hasOpenLink, hasCallTool, hasUpdateModelContext])
 
   useEffect(() => {
     bridgeRef.current?.notifyHostContextChanged({ theme: colorScheme })

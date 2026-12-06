@@ -31,6 +31,7 @@ import type { ChatMarkdownTheme } from '../markdown/chat-markdown.js'
 import { useChatUiContext, type InlineGenUiRenderProps } from './chat-ui-context.js'
 import { cn } from '../primitives/cn.js'
 import type { AcpPlanEntry, ChatMessage as AcpChatMessage, GenerativeSubmitPayload } from '@yitom/chat-core'
+import type { PresentGenUiPatchEnvelope } from '@yitom/contracts'
 import { ChatPlanCard, type ChatPlanStepAction } from './chat-plan-card.js'
 
 export interface AssistantBodyRenderContext {
@@ -46,6 +47,7 @@ const InlineGenUiCardLazy = lazy(() =>
 export interface ChatMessageBubbleProps {
   message: AcpChatMessage
   inlinePresentSlots?: Map<number, InlinePresentSlot>
+  inlineGenUiPatches?: Map<string, PresentGenUiPatchEnvelope[]>
   attachedPresentMessages?: AcpChatMessage[]
   suppressPresentResult?: boolean
   runStatus?: ReturnType<typeof currentRunStatus>
@@ -92,6 +94,7 @@ export interface ChatMessageBubbleProps {
 export function ChatMessageBubble({
   message,
   inlinePresentSlots,
+  inlineGenUiPatches,
   attachedPresentMessages,
   suppressPresentResult,
   runStatus,
@@ -357,11 +360,14 @@ export function ChatMessageBubble({
                   return renderMarkdownNode(part.text, showStreaming && idx === parts.length - 1, part.offset)
                 }
                 if (part.kind === 'gen-ui-inline') {
+                  const cardId = `inline-gen-ui-${message.id}-${part.offset}`
+                  const patches = inlineGenUiPatches?.get(cardId)
                   const inlineProps: InlineGenUiRenderProps = {
-                    cardId: `inline-gen-ui-${message.id}-${part.offset}`,
+                    cardId,
                     raw: part.raw,
                     closed: part.closed,
                     streaming: showStreaming,
+                    ...(patches?.length ? { patches } : {}),
                     threadId,
                     prompting,
                     onSubmit: onGenerativeSubmit,

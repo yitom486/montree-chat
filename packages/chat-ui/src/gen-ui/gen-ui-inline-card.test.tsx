@@ -131,4 +131,44 @@ describe('InlineGenUiCard', () => {
     })
     expect(container.querySelector('[data-testid="gen-ui-inline-error"]')).not.toBeNull()
   })
+
+  it('truncates mid-line unfinished stream chunks until newline and applies inline gen-ui patches', () => {
+    const line1 = '{"id":"root","type":"Metric","props":{"label":"指标","value":"{{qps}}"}}\n'
+    const baseStateLine = '{"state":{"qps":10}}\n'
+    const unfinishedLine2 = '{"id":"extra","type":"Text","props":{"conte'
+    act(() => {
+      root.render(
+        createElement(InlineGenUiCard, {
+          cardId: 'inline-card-2',
+          raw: baseStateLine + line1 + unfinishedLine2,
+          closed: false,
+          streaming: true,
+        }),
+      )
+    })
+    expect(container.textContent).toContain('10')
+    expect(container.querySelector('[data-testid="gen-ui-card"]')).not.toBeNull()
+
+    // 传入针对内联卡的增量 patch -> 热更新标题与数值
+    act(() => {
+      root.render(
+        createElement(InlineGenUiCard, {
+          cardId: 'inline-card-2',
+          raw: baseStateLine + line1,
+          closed: true,
+          streaming: false,
+          patches: [
+            {
+              schemaVersion: 1,
+              kind: 'gen-ui-patch',
+              targetId: 'inline-card-2',
+              patch: { title: 'Patch 后内联卡', state: { qps: 88 } },
+            },
+          ],
+        }),
+      )
+    })
+    expect(container.textContent).toContain('Patch 后内联卡')
+    expect(container.textContent).toContain('88')
+  })
 })

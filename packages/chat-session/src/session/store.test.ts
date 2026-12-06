@@ -340,4 +340,38 @@ describe('thread light UI context snapshots (Phase C2)', () => {
     store.clearActiveThread()
     expect(store.getUiContextPrompt()).toBe('')
   })
+
+  it('sanitizes prototype pollution keys and short-circuits identical snapshot updates without emitting', () => {
+    const storage = mockStorage()
+    const store = createChatSessionStore({ ...harness(), storage })
+    const listener = vi.fn()
+    store.subscribe(listener)
+
+    const pollutedState = JSON.parse('{"qps":100,"__proto__":{"bad":true},"constructor":"evil"}')
+    store.updateCardUiContext({
+      cardId: 'card-sec',
+      kind: 'gen-ui',
+      title: '安全校验卡',
+      state: pollutedState,
+      updatedAt: 100,
+    })
+    expect(listener).toHaveBeenCalledTimes(1)
+    const savedBefore = storage.saved.length
+    const active = store.getState().threads.find((t) => t.id === store.getState().activeThreadId!)!
+    const storedState = active.uiContextByCardId?.['card-sec']?.state
+    expect(storedState).toEqual({ qps: 100 })
+    expect(Object.prototype.hasOwnProperty.call(storedState!, '__proto__')).toBe(false)
+    expect(Object.prototype.hasOwnProperty.call(storedState!, 'constructor')).toBe(false)
+
+    // 值相同但 updatedAt 不同 -> 短路，不 emit、不重复写盘
+    store.updateCardUiContext({
+      cardId: 'card-sec',
+      kind: 'gen-ui',
+      title: '安全校验卡',
+      state: { qps: 100 },
+      updatedAt: 999,
+    })
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect(storage.saved.length).toBe(savedBefore)
+  })
 })

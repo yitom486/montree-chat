@@ -5,7 +5,7 @@ import type {
   ChatCardUiContextSnapshot,
   GenerativeSubmitPayload,
 } from '@yitom/chat-core'
-import type { PresentGenUi } from '@yitom/contracts'
+import type { PresentGenUi, PresentGenUiPatchEnvelope } from '@yitom/contracts'
 
 /** 聊天 Markdown 主题三态（`light | dark | sepia`）。 */
 export type ChatMarkdownTheme = 'light' | 'dark' | 'sepia'
@@ -68,6 +68,7 @@ export interface InlineGenUiRenderProps {
   raw: string
   closed: boolean
   streaming: boolean
+  patches?: PresentGenUiPatchEnvelope[]
   threadId?: string
   prompting?: boolean
   onSubmit?: (payload: GenerativeSubmitPayload) => void | Promise<void>
@@ -127,6 +128,7 @@ export interface ChatUiContextValue {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 兼容各扩展组件 props，不引入 ../gen-ui 静态耦合
   genUiCatalog?: Record<string, ComponentType<any>>
   /**
+   * @deprecated 请优先使用统一 `cardHostBridge.onCallTool`。
    * 声明式 UI 内 `action: "callTool"` 按钮的统一工具调用回调。
    */
   onGenUiCallTool?: (req: {
@@ -139,6 +141,7 @@ export interface ChatUiContextValue {
     threadId: string
   }) => Promise<unknown> | unknown
   /**
+   * @deprecated 请优先使用统一 `cardHostBridge.onHostAction`。
    * 声明式 UI 的宿主动作回调（如跳页、打开文件、存卡等非提交动作）。
    */
   onGenUiAction?: (
@@ -147,6 +150,7 @@ export interface ChatUiContextValue {
     meta?: { cardId: string; title: string },
   ) => void
   /**
+   * @deprecated 请优先使用统一 `cardHostBridge.onUpdateModelContext`。
    * 声明式 UI 交互状态变更通知（供宿主按 `cardId` 持久化恢复）。
    */
   onGenUiStateChange?: (
@@ -155,6 +159,7 @@ export interface ChatUiContextValue {
     resolvedState: Record<string, unknown>,
   ) => void
   /**
+   * @deprecated 请优先使用统一 `cardHostBridge.getInitialCardState`。
    * 可选：按 `cardId` 恢复持久化的初始交互状态。
    */
   getGenUiInitialState?: (cardId: string) => Record<string, unknown> | undefined

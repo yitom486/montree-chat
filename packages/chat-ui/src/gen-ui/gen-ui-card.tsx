@@ -260,6 +260,10 @@ export function GenUiCard({
         : baseInitialState,
     [baseInitialState, resolvedExternalInitialState],
   )
+  const resolvedExternalInitialStateRef = useRef(resolvedExternalInitialState)
+  resolvedExternalInitialStateRef.current = resolvedExternalInitialState
+  const mergedInitialStateRef = useRef(mergedInitialState)
+  mergedInitialStateRef.current = mergedInitialState
   const [state, setState] = useState<GenUiState>(mergedInitialState)
   const prevResultIdRef = useRef(result.id)
   const prevBaseInitialStateRef = useRef(baseInitialState)
@@ -267,19 +271,16 @@ export function GenUiCard({
     if (prevResultIdRef.current !== result.id) {
       prevResultIdRef.current = result.id
       prevBaseInitialStateRef.current = baseInitialState
-      setState(mergedInitialState)
+      setState(mergedInitialStateRef.current)
       return
     }
     const prevBase = prevBaseInitialStateRef.current
     const updatedKeys: Array<[string, unknown]> = []
     for (const [k, v] of Object.entries(baseInitialState)) {
       if (!Object.is(prevBase[k], v)) {
-        updatedKeys.push([
-          k,
-          resolvedExternalInitialState?.[k] !== undefined
-            ? resolvedExternalInitialState[k]
-            : v,
-        ])
+        // 仅在流式水合期优先保留持久化恢复值；非流式期视为 patch_ui 下发的新值，直接覆盖生效
+        const ext = streaming ? resolvedExternalInitialStateRef.current?.[k] : undefined
+        updatedKeys.push([k, ext !== undefined ? ext : v])
       }
     }
     prevBaseInitialStateRef.current = baseInitialState
@@ -290,7 +291,7 @@ export function GenUiCard({
         return next
       })
     }
-  }, [result.id, baseInitialState, resolvedExternalInitialState, mergedInitialState])
+  }, [result.id, baseInitialState, streaming])
 
   const resolvedState = useMemo(
     () => evaluateGenUiComputed(result.spec.computed, state),

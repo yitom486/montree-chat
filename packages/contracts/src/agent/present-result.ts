@@ -389,12 +389,21 @@ export function buildGenUiPresentResult(
 
   const specSource = isRecord(args.spec)
     ? args.spec
-    : {
-        root: args.root,
-        elements: args.elements,
-        state: args.state,
-        ...(args.computed !== undefined ? { computed: args.computed } : {}),
-      }
+    : args.elements === undefined && typeof args.type === 'string'
+      ? {
+          type: args.type,
+          ...(args.props !== undefined ? { props: args.props } : {}),
+          ...(args.children !== undefined ? { children: args.children } : {}),
+          ...(args.visibleWhen !== undefined ? { visibleWhen: args.visibleWhen } : {}),
+          ...(args.state !== undefined ? { state: args.state } : {}),
+          ...(args.computed !== undefined ? { computed: args.computed } : {}),
+        }
+      : {
+          root: args.root,
+          elements: args.elements,
+          state: args.state,
+          ...(args.computed !== undefined ? { computed: args.computed } : {}),
+        }
   const normalized = normalizeGenUiSpec(specSource)
   if (!normalized.ok) return normalized
 

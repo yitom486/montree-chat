@@ -1,6 +1,10 @@
 import { useMemo } from 'react'
 import { LayoutGrid } from 'lucide-react'
-import { parseGenUiStream, toInlinePresentGenUi } from '@yitom/contracts'
+import {
+  applyPresentGenUiPatch,
+  parseGenUiStream,
+  toInlinePresentGenUi,
+} from '@yitom/contracts'
 import { useChatUiContext, type InlineGenUiRenderProps } from '../chat/chat-ui-context.js'
 import { BeuiAgentProgress } from '../primitives/BeuiAgentProgress.js'
 import { cn } from '../primitives/cn.js'
@@ -34,6 +38,7 @@ export function InlineGenUiCard({
   raw,
   closed,
   streaming,
+  patches,
   threadId = '',
   prompting,
   onSubmit,
@@ -55,7 +60,14 @@ export function InlineGenUiCard({
     renderMermaid,
   } = useChatUiContext()
 
-  const parsed = useMemo(() => parseGenUiStream(raw, { closed }), [raw, closed])
+  // 未闭合流式期间按最后一次换行截断，避免行中逐 token 重算整张组件树
+  const effectiveRaw = closed
+    ? raw
+    : (() => {
+        const lastNl = raw.lastIndexOf('\n')
+        return lastNl >= 0 ? raw.slice(0, lastNl + 1) : ''
+      })()
+  const parsed = useMemo(() => parseGenUiStream(effectiveRaw, { closed }), [effectiveRaw, closed])
   const isStreaming = !closed && streaming
 
   const mergedCatalog = useMemo<GenUiCatalog | undefined>(() => {
@@ -69,10 +81,15 @@ export function InlineGenUiCard({
     [cardId, getGenUiInitialState, initialState],
   )
 
-  const present = useMemo(
-    () => toInlinePresentGenUi(cardId, parsed),
-    [cardId, parsed],
-  )
+  const present = useMemo(() => {
+    let cur = toInlinePresentGenUi(cardId, parsed)
+    if (!cur || !patches?.length) return cur
+    for (const patchEnv of patches) {
+      const applied = applyPresentGenUiPatch(cur, patchEnv)
+      if (applied.ok) cur = applied.value
+    }
+    return cur
+  }, [cardId, parsed, patches])
 
   if (parsed.failed) {
     return (

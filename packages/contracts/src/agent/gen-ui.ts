@@ -787,27 +787,45 @@ export function buildGenUiInlinePrompt(
  */
 export const GEN_UI_TOOL_DESCRIPTION = buildGenUiToolDescription()
 
+const GEN_UI_FORGIVING_CHILDREN_SCHEMA = {
+  anyOf: [
+    {
+      type: 'array',
+      items: {
+        anyOf: [{ type: 'string', maxLength: 80 }, { type: 'object' }],
+      },
+    },
+    { type: 'object' },
+  ],
+  description: '子元素 ID 字符串数组（也兼容嵌套子组件对象或对象数组，自动拍平）',
+} as const
+
 export const GEN_UI_TOOL_INPUT_SCHEMA = {
   type: 'object',
   properties: {
     targetId: { type: 'string', maxLength: 160, description: '可选：传入已有卡片 ID 进行整卡替换/复用同一卡位' },
     title: { type: 'string', maxLength: 200, description: '卡片标题' },
     summary: { type: 'string', maxLength: 1000, description: '可选副标题或一句话摘要' },
-    root: { type: 'string', maxLength: 80, description: '根元素 ID（必须在 elements 中存在）' },
+    root: { type: 'string', maxLength: 80, description: '可选根元素 ID（缺省时自动推断首个或 root 节点）' },
     elements: {
       type: 'object',
-      description: '扁平元素映射表：{ [id]: { type, props?, children?: string[], visibleWhen?: string } }',
+      description: '扁平元素映射表：{ [id]: { type, props?, children?, visibleWhen? } }',
       additionalProperties: {
         type: 'object',
         properties: {
           type: { type: 'string', maxLength: 80 },
           props: { type: 'object' },
-          children: { type: 'array', items: { type: 'string', maxLength: 80 } },
+          children: GEN_UI_FORGIVING_CHILDREN_SCHEMA,
           visibleWhen: { type: 'string', maxLength: 400, description: '可选本地条件显隐表达式（如 "p95 > threshold"）' },
         },
         required: ['type'],
       },
     },
+    spec: { type: 'object', description: '可选：直接传入完整 GenUiSpec 对象' },
+    type: { type: 'string', maxLength: 80, description: '可选：单根嵌套模式下的根组件类型' },
+    props: { type: 'object', description: '可选：单根嵌套模式下的根组件属性' },
+    children: GEN_UI_FORGIVING_CHILDREN_SCHEMA,
+    visibleWhen: { type: 'string', maxLength: 400, description: '可选：单根嵌套模式下的根元素条件显隐表达式' },
     state: { type: 'object', description: '可选初始交互状态（按控件 id 映射）' },
     computed: {
       type: 'object',
@@ -816,13 +834,13 @@ export const GEN_UI_TOOL_INPUT_SCHEMA = {
     },
     submitLabel: { type: 'string', maxLength: 120, description: '可选默认提交按钮文案' },
   },
-  required: ['title', 'root', 'elements'],
+  required: ['title'],
 } as const
 
 export const GEN_UI_PATCH_TOOL_INPUT_SCHEMA = {
   type: 'object',
   properties: {
-    targetId: { type: 'string', maxLength: 160, description: '目标卡片的 resultId（如 present-gen-ui-xxx）' },
+    targetId: { type: 'string', maxLength: 160, description: '目标卡片的 resultId（如 present-gen-ui-xxx 或 inline-gen-ui-xxx）' },
     title: { type: 'string', maxLength: 200, description: '可选：更新卡片标题' },
     summary: { type: ['string', 'null'], maxLength: 1000, description: '可选：更新或清空摘要' },
     root: { type: 'string', maxLength: 80, description: '可选：切换根元素 ID' },
@@ -840,7 +858,7 @@ export const GEN_UI_PATCH_TOOL_INPUT_SCHEMA = {
         properties: {
           type: { type: 'string', maxLength: 80 },
           props: { type: 'object' },
-          children: { type: 'array', items: { type: 'string', maxLength: 80 } },
+          children: GEN_UI_FORGIVING_CHILDREN_SCHEMA,
           visibleWhen: { type: 'string', maxLength: 400 },
         },
         required: ['type'],

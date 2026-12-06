@@ -173,11 +173,19 @@ export function parseGenUiStream(
 
     let consumed = false
 
-    // 1. 删除元素指令
+    // 1. 删除元素指令（同步从父节点 children 清理引用，保持 Tabs/Accordion/Stepper 索引一致）
     if (parsed.op === 'remove' && typeof parsed.id === 'string') {
       const targetId = parsed.id.trim()
-      if (targetId && elements[targetId]) {
+      if (targetId) {
         delete elements[targetId]
+        for (const el of Object.values(elements)) {
+          if (!el.children?.length) continue
+          const nextChildren = el.children.filter((cid) => cid !== targetId)
+          if (nextChildren.length !== el.children.length) {
+            if (nextChildren.length > 0) el.children = nextChildren
+            else delete el.children
+          }
+        }
       }
       appliedLines += 1
       continue

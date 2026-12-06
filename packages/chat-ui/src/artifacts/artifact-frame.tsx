@@ -58,6 +58,9 @@ export const ARTIFACT_HEIGHT_MAX = 1200
 export const ARTIFACT_HEIGHT_MIN_INTERVAL_MS = 300
 /** 高度微差忽略阈值（px）：防 ResizeObserver 与 style.height 反馈循环抖动 */
 export const ARTIFACT_HEIGHT_EPSILON_PX = 2
+/** 来自不信任沙箱的轻上下文同步限频间隔（ms）与并发工具调用上限 */
+export const ARTIFACT_MODEL_CONTEXT_MIN_INTERVAL_MS = 150
+export const ARTIFACT_MAX_CONCURRENT_TOOL_CALLS = 4
 
 export function newArtifactMountId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
@@ -169,6 +172,8 @@ export function ArtifactFrame({
   }, [mountId, followsTheme])
   const lastHeight = useRef(initialHeight)
   const lastHeightAt = useRef(0)
+  const lastModelContextAt = useRef(0)
+  const inFlightToolCalls = useRef(0)
   const sinkRef = useRef(onBridgeMessage)
   sinkRef.current = onBridgeMessage
   const onToolCallRef = useRef(onToolCall)
@@ -177,6 +182,8 @@ export function ArtifactFrame({
   useEffect(() => {
     lastHeight.current = initialHeight
     lastHeightAt.current = 0
+    lastModelContextAt.current = 0
+    inFlightToolCalls.current = 0
   }, [mountId, initialHeight])
 
   const srcDoc = useMemo(
@@ -221,8 +228,15 @@ export function ArtifactFrame({
         return
       }
       if (allowRequests && message.type === 'artifact-model-context') {
+        const now = Date.now()
+        if (lastModelContextAt.current > 0 && now - lastModelContextAt.current < ARTIFACT_MODEL_CONTEXT_MIN_INTERVAL_MS) {
+          return
+        }
         const parsed = parseReactArtifactModelContext(message.value)
-        if (parsed) sinkRef.current?.({ kind: 'model-context', ...parsed })
+        if (parsed) {
+          lastModelContextAt.current = now
+          sinkRef.current?.({ kind: 'model-context', ...parsed })
+        }
         return
       }
       if (allowRequests && message.type === 'artifact-open-link') {
@@ -242,6 +256,20 @@ export function ArtifactFrame({
           )
           return
         }
+        if (inFlightToolCalls.current >= ARTIFACT_MAX_CONCURRENT_TOOL_CALLS) {
+          frame.contentWindow?.postMessage(
+            {
+              type: 'artifact-tool-result',
+              mountId: expectedMountId,
+              callId: parsed.callId,
+              ok: false,
+              error: '并发工具调用过多，请稍后重试',
+            },
+            '*',
+          )
+          return
+        }
+        inFlightToolCalls.current += 1
         void Promise.resolve(handler(parsed))
           .then((result) => {
             if (frameRef.current !== frame) return
@@ -262,6 +290,9 @@ export function ArtifactFrame({
               },
               '*',
             )
+          })
+          .finally(() => {
+            inFlightToolCalls.current = Math.max(0, inFlightToolCalls.current - 1)
           })
         return
       }

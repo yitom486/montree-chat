@@ -251,4 +251,55 @@ describe('ArtifactFrame', () => {
     expect(docWithBridge).toContain('window.montreeHost=api')
     expect(docWithBridge).toContain('unhandledrejection')
   })
+
+  it('throttles rapid model-context updates and caps concurrent callTool requests', async () => {
+    const pendingResolvers: Array<(val: unknown) => void> = []
+    const onToolCall = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          pendingResolvers.push(resolve)
+        }),
+    )
+    const h = track(renderFrame({ allowRequests: true, onToolCall }))
+    const frame = h.container.querySelector('iframe')!
+    const postSpy = vi.spyOn(frame.contentWindow!, 'postMessage')
+    const send = (type: string, value: unknown) =>
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          source: frame.contentWindow!,
+          data: { mountId: 'mount-1', type, value },
+        }),
+      )
+
+    act(() => {
+      send('artifact-model-context', { summary: '第1次' })
+      send('artifact-model-context', { summary: '第2次应被节流忽略' })
+    })
+    const contextMsgs = h.onBridgeMessage.mock.calls.filter((c) => c[0]?.kind === 'model-context')
+    expect(contextMsgs).toHaveLength(1)
+    expect(contextMsgs[0]?.[0]).toMatchObject({ summary: '第1次' })
+
+    act(() => {
+      for (let i = 1; i <= 5; i += 1) {
+        send('artifact-call-tool', { callId: `c${i}`, toolName: 'slow.tool', args: {} })
+      }
+    })
+    expect(onToolCall).toHaveBeenCalledTimes(4)
+    expect(postSpy).toHaveBeenCalledWith(
+      {
+        type: 'artifact-tool-result',
+        mountId: 'mount-1',
+        callId: 'c5',
+        ok: false,
+        error: '并发工具调用过多，请稍后重试',
+      },
+      '*',
+    )
+
+    // 完成后释放并发槽
+    await act(async () => {
+      for (const res of pendingResolvers) res({ ok: true })
+      await Promise.resolve()
+    })
+  })
 })
