@@ -1,7 +1,11 @@
 import {
   applyChatEvent,
+  CHAT_UI_CONTEXT_MAX_BYTES,
+  CHAT_UI_CONTEXT_MAX_CARDS,
+  formatUiContextForPrompt,
   type AcpMessageAttachment,
   type AcpPlanEntry,
+  type ChatCardUiContextSnapshot,
   type ChatFeedCtx,
   type ChatFeedEvent,
   type ChatFeedState,
@@ -146,6 +150,12 @@ export interface ChatSessionStore {
    * 无 active 线程时 no-op；变更后 emit（含 persist）通知订阅者。
    */
   clearActiveThread(): void
+  /** 更新目标线程指定交互卡片的轻状态快照（受卡片数与字节预算限制，供下轮对话按需注入上下文）。 */
+  updateCardUiContext(snapshot: ChatCardUiContextSnapshot, threadId?: string): void
+  /** 清空目标线程单个卡片或全部卡片的轻状态快照。 */
+  clearCardUiContext(cardId?: string, threadId?: string): void
+  /** 将目标线程持久化卡片状态格式化为 `[ui-context]` 提示词块。 */
+  getUiContextPrompt(threadId?: string, opts?: { maxCards?: number; maxChars?: number }): string
   /**
    * 通用 feed 事件写入（C2a 新增）：**显式线程目标**，把一条完整 `ChatFeedEvent`
    * 交给同一个 `applyChatEvent` 归约；与按事件类型调用上列 ingest 方法等价，
@@ -576,14 +586,118 @@ export function createChatSessionStore(opts: CreateChatSessionStoreOptions = {})
       if (state.activeThreadId == null) return
       const target = state.threads.find((t) => t.id === state.activeThreadId)
       if (!target) return
-      if (target.feed.messages.length === 0 && target.feed.turnSettled === false && target.title === CHAT_SESSION_NEW_TITLE) return
+      if (
+        target.feed.messages.length === 0 &&
+        target.feed.turnSettled === false &&
+        target.title === CHAT_SESSION_NEW_TITLE &&
+        !target.uiContextByCardId
+      ) {
+        return
+      }
       state = {
         ...state,
         threads: state.threads.map((t) =>
-          t.id === target.id ? { ...t, title: CHAT_SESSION_NEW_TITLE, feed: emptyFeed() } : t,
+          t.id === target.id
+            ? { ...t, title: CHAT_SESSION_NEW_TITLE, feed: emptyFeed(), uiContextByCardId: undefined }
+            : t,
         ),
       }
       emit()
+    },
+
+    updateCardUiContext(snapshot: ChatCardUiContextSnapshot, threadId?: string): void {
+      const target = resolveThread(threadId)
+      if (!target || !snapshot || typeof snapshot.cardId !== 'string') return
+      const cardId = snapshot.cardId.trim()
+      if (!cardId) return
+      const normalized: ChatCardUiContextSnapshot = {
+        cardId,
+        kind: snapshot.kind,
+        ...(typeof snapshot.title === 'string' && snapshot.title.trim()
+          ? { title: snapshot.title.trim() }
+          : {}),
+        ...(typeof snapshot.summary === 'string' && snapshot.summary.trim()
+          ? { summary: snapshot.summary.trim() }
+          : {}),
+        ...(snapshot.state && typeof snapshot.state === 'object' && !Array.isArray(snapshot.state)
+          ? { state: { ...snapshot.state } }
+          : {}),
+        updatedAt:
+          typeof snapshot.updatedAt === 'number' && Number.isFinite(snapshot.updatedAt)
+            ? snapshot.updatedAt
+            : now(),
+      }
+
+      const encoder = new TextEncoder()
+      let bounded = normalized
+      if (encoder.encode(JSON.stringify(bounded)).byteLength > CHAT_UI_CONTEXT_MAX_BYTES) {
+        bounded = {
+          cardId: normalized.cardId,
+          kind: normalized.kind,
+          ...(normalized.title ? { title: normalized.title } : {}),
+          ...(normalized.summary ? { summary: normalized.summary.slice(0, 512) } : {}),
+          updatedAt: normalized.updatedAt,
+        }
+        if (encoder.encode(JSON.stringify(bounded)).byteLength > CHAT_UI_CONTEXT_MAX_BYTES) return
+      }
+
+      const nextMap: Record<string, ChatCardUiContextSnapshot> = {
+        ...(target.uiContextByCardId ?? {}),
+        [cardId]: bounded,
+      }
+      const keys = Object.keys(nextMap)
+      if (keys.length > CHAT_UI_CONTEXT_MAX_CARDS) {
+        const sortedOldestFirst = Object.values(nextMap).sort(
+          (a, b) => (a.updatedAt || 0) - (b.updatedAt || 0),
+        )
+        const removeCount = keys.length - CHAT_UI_CONTEXT_MAX_CARDS
+        for (let i = 0; i < removeCount; i += 1) {
+          const victim = sortedOldestFirst[i]
+          if (victim && victim.cardId !== cardId) {
+            delete nextMap[victim.cardId]
+          }
+        }
+      }
+
+      state = {
+        ...state,
+        threads: state.threads.map((t) =>
+          t.id === target.id ? { ...t, uiContextByCardId: nextMap } : t,
+        ),
+      }
+      emit()
+    },
+
+    clearCardUiContext(cardId?: string, threadId?: string): void {
+      const target = resolveThread(threadId)
+      if (!target || !target.uiContextByCardId) return
+      if (cardId !== undefined) {
+        const trimmed = cardId.trim()
+        if (!trimmed || !(trimmed in target.uiContextByCardId)) return
+        const nextMap = { ...target.uiContextByCardId }
+        delete nextMap[trimmed]
+        const empty = Object.keys(nextMap).length === 0
+        state = {
+          ...state,
+          threads: state.threads.map((t) =>
+            t.id === target.id ? { ...t, uiContextByCardId: empty ? undefined : nextMap } : t,
+          ),
+        }
+        emit()
+        return
+      }
+      state = {
+        ...state,
+        threads: state.threads.map((t) =>
+          t.id === target.id ? { ...t, uiContextByCardId: undefined } : t,
+        ),
+      }
+      emit()
+    },
+
+    getUiContextPrompt(threadId?: string, opts?: { maxCards?: number; maxChars?: number }): string {
+      const target = resolveThread(threadId)
+      return formatUiContextForPrompt(target?.uiContextByCardId, opts)
     },
 
     dispatchFeedEvent(threadId: string, event: ChatFeedEvent): void {

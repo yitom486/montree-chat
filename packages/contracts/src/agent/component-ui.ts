@@ -1,4 +1,5 @@
 /**
+ * @deprecated 兼容保留，请迁移至正交 2+1 体系中的 `GenUiSpec`（`kind: "gen-ui"`）+ 宿主扩展 catalog。
  * `montree_present(kind=component-ui)` 生成式 UI 组件树契约（G1）。
  *
  * 模型经 MCP 工具提交 JSON 界面描述，宿主用官方 `GenerativeUIRender`
@@ -21,7 +22,7 @@ export const COMPONENT_UI_MAX_TEXT_CHARS = 4000
 /** 可提交表单值总量上限（UTF-8 字节） */
 export const COMPONENT_UI_MAX_SUBMIT_BYTES = 8 * 1024
 
-/** 首批白名单组件（G2 按官方包实际能力命名，复用 shadcn/主题） */
+/** @deprecated 请优先使用 `GEN_UI_BUILTIN_TYPES`（25 种通用声明式组件）与宿主 catalog 扩展。 */
 export const COMPONENT_UI_COMPONENTS = [
   'Card',
   'Row',
@@ -37,6 +38,7 @@ export type ComponentUiComponentName = (typeof COMPONENT_UI_COMPONENTS)[number]
 export const COMPONENT_UI_ACTIONS = ['submit-selection', 'locate'] as const
 export type ComponentUiAction = (typeof COMPONENT_UI_ACTIONS)[number]
 
+/** @deprecated 请迁移至 `GenUiElement`。 */
 export interface ComponentUiNode {
   component: ComponentUiComponentName
   props?: Record<string, unknown>
@@ -44,6 +46,7 @@ export interface ComponentUiNode {
   key?: string
 }
 
+/** @deprecated 请迁移至 `GenUiSpec`。 */
 export interface ComponentUiSpec {
   root: ComponentUiNode | ComponentUiNode[] | string | number
 }
@@ -219,7 +222,10 @@ export function validateComponentProps(
   }
 }
 
-/** 树整体校验；失败返回中文原因，成功返回 null */
+/**
+ * @deprecated 请迁移至 `normalizeGenUiSpec`。
+ * 树整体校验；失败返回中文原因，成功返回 null
+ */
 export function validateComponentUiSpec(spec: unknown): string | null {
   if (!isRecord(spec)) return 'ui 须为对象（含 root）'
   const root = (spec as { root?: unknown }).root

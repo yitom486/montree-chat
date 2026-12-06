@@ -193,4 +193,62 @@ describe('ArtifactFrame', () => {
     const earlyBridge = buildArtifactDocument('<script>/* model-app-start */</script>', 'm', true)
     expect(earlyBridge.indexOf('requestAnalysis')).toBeLessThan(earlyBridge.indexOf('model-app-start'))
   })
+
+  it('forwards hostAction, modelContext, openLink (http/https only), and callTool roundtrips', async () => {
+    const onToolCall = vi.fn(async (req: { callId: string; toolName: string; args: Record<string, unknown> }) => ({
+      matched: req.args.q,
+    }))
+    const h = track(renderFrame({ allowRequests: true, onToolCall }))
+    const frame = h.container.querySelector('iframe')!
+    const postSpy = vi.spyOn(frame.contentWindow!, 'postMessage')
+    const send = (type: string, value: unknown) =>
+      window.dispatchEvent(new MessageEvent('message', { source: frame.contentWindow!, data: { mountId: 'mount-1', type, value } }))
+
+    await act(async () => {
+      send('artifact-host-action', { action: 'jumpPage', payload: { page: 7 } })
+      send('artifact-model-context', { state: { zoom: 1.5 }, summary: '缩放 1.5x' })
+      send('artifact-open-link', 'javascript:alert(1)')
+      send('artifact-open-link', 'https://example.com/guide')
+      send('artifact-call-tool', { callId: 'c1', toolName: 'notes.search', args: { q: 'hello' } })
+      await Promise.resolve()
+    })
+
+    expect(h.onBridgeMessage).toHaveBeenCalledWith({
+      kind: 'host-action',
+      action: 'jumpPage',
+      payload: { page: 7 },
+    })
+    expect(h.onBridgeMessage).toHaveBeenCalledWith({
+      kind: 'model-context',
+      state: { zoom: 1.5 },
+      summary: '缩放 1.5x',
+    })
+    expect(h.onBridgeMessage).not.toHaveBeenCalledWith({ kind: 'open-link', url: 'javascript:alert(1)' })
+    expect(h.onBridgeMessage).toHaveBeenCalledWith({ kind: 'open-link', url: 'https://example.com/guide' })
+    expect(h.onBridgeMessage).toHaveBeenCalledWith({
+      kind: 'call-tool',
+      callId: 'c1',
+      toolName: 'notes.search',
+      args: { q: 'hello' },
+    })
+    expect(onToolCall).toHaveBeenCalledWith({
+      callId: 'c1',
+      toolName: 'notes.search',
+      args: { q: 'hello' },
+    })
+    expect(postSpy).toHaveBeenCalledWith(
+      {
+        type: 'artifact-tool-result',
+        mountId: 'mount-1',
+        callId: 'c1',
+        ok: true,
+        result: { matched: 'hello' },
+      },
+      '*',
+    )
+
+    const docWithBridge = buildArtifactDocument('<p>hi</p>', 'm', true)
+    expect(docWithBridge).toContain('window.montreeHost=api')
+    expect(docWithBridge).toContain('unhandledrejection')
+  })
 })

@@ -88,6 +88,7 @@ export interface PresentComparisonItem {
   flatIndex?: number
 }
 
+/** @deprecated 阅读器专属历史对照结构（兼容保留）；通用对照推荐迁移至 `PresentGenUi` + 宿主扩展组件。 */
 export interface PresentChapterComparison extends PresentResultBase {
   kind: 'chapter-comparison'
   chapters: PresentChapterRef[]
@@ -103,6 +104,7 @@ export interface PresentHtmlArtifact extends PresentResultBase {
   inline?: boolean
 }
 
+/** @deprecated 早期 7 组件声明树（兼容保留）；请迁移至 `PresentGenUi`（`kind: "gen-ui"`）。 */
 export interface PresentComponentUi extends PresentResultBase {
   kind: 'component-ui'
   /** 证据绑定章节（1–6 章，先读后呈，不编造摘录） */

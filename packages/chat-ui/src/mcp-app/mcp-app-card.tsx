@@ -23,6 +23,7 @@ import {
   resultCardClassName,
 } from '../primitives/result-card.js'
 import { buildMcpAppDocument, createMcpAppBridge } from './mcp-app-host.js'
+import { useChatUiContext } from '../chat/chat-ui-context.js'
 
 export const MCP_APP_INITIAL_HEIGHT = 360
 export const MCP_APP_MAX_INLINE_HEIGHT = 680
@@ -188,6 +189,62 @@ export function McpAppCard({
   onUpdateModelContext,
   className,
 }: McpAppCardProps) {
+  const { onLinkClick, cardHostBridge } = useChatUiContext()
+  const resolvedOnOpenLink = useMemo<((url: string) => void | Promise<void>) | undefined>(
+    () =>
+      onOpenLink ??
+      (cardHostBridge?.onOpenLink
+        ? (url) => {
+            void cardHostBridge.onOpenLink!(url)
+          }
+        : onLinkClick
+          ? (url) => {
+              onLinkClick(url)
+            }
+          : undefined),
+    [cardHostBridge, onLinkClick, onOpenLink],
+  )
+  const resolvedOnCallTool = useMemo<
+    ((name: string, args: Record<string, unknown>) => Promise<McpAppToolResultPayload>) | undefined
+  >(
+    () =>
+      onCallTool ??
+      (cardHostBridge?.onCallTool
+        ? async (name, args) => {
+            const res = await cardHostBridge.onCallTool!({
+              cardId: result.id,
+              kind: 'mcp-app',
+              toolName: name,
+              args,
+              threadId,
+            })
+            return res && typeof res === 'object'
+              ? (res as McpAppToolResultPayload)
+              : { content: [{ type: 'text', text: String(res ?? '') }] }
+          }
+        : undefined),
+    [cardHostBridge, onCallTool, result.id, threadId],
+  )
+  const resolvedOnUpdateModelContext = useMemo<
+    ((params: Record<string, unknown>) => void) | undefined
+  >(
+    () =>
+      onUpdateModelContext || cardHostBridge?.onUpdateModelContext
+        ? (params) => {
+            onUpdateModelContext?.(params)
+            cardHostBridge?.onUpdateModelContext?.({
+              cardId: result.id,
+              kind: 'mcp-app',
+              title: result.title,
+              state: params,
+              summary: typeof params.summary === 'string' ? params.summary : undefined,
+              updatedAt: Date.now(),
+            })
+          }
+        : undefined,
+    [cardHostBridge, onUpdateModelContext, result.id, result.title],
+  )
+
   const [resolvedHtml, setResolvedHtml] = useState<string | null>(result.html ?? null)
   const [resolvedCsp, setResolvedCsp] = useState<PresentMcpApp['csp']>(result.csp)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -326,9 +383,9 @@ export function McpAppCard({
               colorScheme={colorScheme}
               rerunNonce={rerunNonce}
               onGuestMessage={(text) => setDraftMessage(text)}
-              onOpenLink={onOpenLink}
-              onCallTool={onCallTool}
-              onUpdateModelContext={onUpdateModelContext}
+              onOpenLink={resolvedOnOpenLink}
+              onCallTool={resolvedOnCallTool}
+              onUpdateModelContext={resolvedOnUpdateModelContext}
               onConnected={() => setConnected(true)}
             />
           </ArtifactZoomSurface>

@@ -1,5 +1,10 @@
 import { createContext, useContext, type ComponentType, type JSX, type ReactNode } from 'react'
-import type { GenerativeSubmitPayload } from '@yitom/chat-core'
+import type {
+  ChatCardHostActionMeta,
+  ChatCardToolCallRequest,
+  ChatCardUiContextSnapshot,
+  GenerativeSubmitPayload,
+} from '@yitom/chat-core'
 import type { PresentGenUi } from '@yitom/contracts'
 
 /** 聊天 Markdown 主题三态（`light | dark | sepia`）。 */
@@ -66,6 +71,18 @@ export interface InlineGenUiRenderProps {
   threadId?: string
   prompting?: boolean
   onSubmit?: (payload: GenerativeSubmitPayload) => void | Promise<void>
+}
+
+export interface ChatCardHostBridge {
+  onOpenLink?: (url: string) => boolean | void | Promise<boolean | void>
+  onHostAction?: (
+    action: string,
+    payload: Record<string, unknown> | undefined,
+    meta: ChatCardHostActionMeta,
+  ) => void | Promise<void>
+  onCallTool?: (req: ChatCardToolCallRequest) => Promise<unknown> | unknown
+  onUpdateModelContext?: (snapshot: ChatCardUiContextSnapshot) => void
+  getInitialCardState?: (cardId: string) => Record<string, unknown> | undefined
 }
 
 export interface ChatUiContextValue {
@@ -141,6 +158,11 @@ export interface ChatUiContextValue {
    * 可选：按 `cardId` 恢复持久化的初始交互状态。
    */
   getGenUiInitialState?: (cardId: string) => Record<string, unknown> | undefined
+  /**
+   * 统一卡片宿主桥（同时服务 GenUiCard / ReactArtifactCard / McpAppCard）：
+   * 一次注入外链打开、宿主本地动作、工具调用与轻状态模型上下文同步。
+   */
+  cardHostBridge?: ChatCardHostBridge
 }
 
 const ChatUiContext = createContext<ChatUiContextValue>({})

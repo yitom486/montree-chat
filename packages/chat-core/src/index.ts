@@ -2,6 +2,7 @@ export const CHAT_CORE_SCAFFOLD = 'chat-core' as const
 export * from './tool-failure-message.js'
 export * from './url-policy.js'
 export * from './generative-submit.js'
+export * from './card-host-bridge.js'
 export * from './markdown-plugins.js'
 export * from './plan.js'
 export * from './attachments.js'

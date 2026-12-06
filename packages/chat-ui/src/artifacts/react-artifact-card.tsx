@@ -18,10 +18,10 @@ import {
   RESULT_CARD_SUMMARY,
   resultCardClassName,
 } from '../primitives/result-card.js'
-import { REACT_ARTIFACT_MOUNT_TOKEN, type PresentReactArtifact, type AppError, type Result } from '@yitom/contracts'
-import { isToolActiveStatus } from '@yitom/chat-core'
+import { REACT_ARTIFACT_MOUNT_TOKEN, type AppError, type PresentReactArtifact, type ReactArtifactBuildError, type Result } from '@yitom/contracts'
+import { isToolActiveStatus, type ChatCardUiContextSnapshot, type GenerativeSubmitPayload } from '@yitom/chat-core'
+import { useChatUiContext } from '../chat/chat-ui-context.js'
 import { cn } from '../primitives/cn.js'
-import type { GenerativeSubmitPayload } from '@yitom/chat-core'
 
 /** 内联内容区：初始预留高度与上限（px），超高走 iframe 内部滚动 */
 export const REACT_INLINE_INITIAL_HEIGHT = 320
@@ -41,7 +41,7 @@ export type ReactBuildStatus =
   | 'compile-error'
   | 'runtime-error'
 
-interface ReactArtifactCardProps {
+export interface ReactArtifactCardProps {
   result: PresentReactArtifact
   threadId?: string
   prompting?: boolean
@@ -61,6 +61,16 @@ interface ReactArtifactCardProps {
   onExport?: (html: string, title: string) => void
   /** 可选主题同步（透传给 ArtifactFrame，支持 light/dark/sepia 实时切换） */
   colorScheme?: ThemeTransitionTarget
+  /** 可选：标准化编译错误与运行时错误回调（方便宿主展示诊断或回传模型最小修补） */
+  onBuildError?: (error: ReactArtifactBuildError) => void
+  /** 可选：响应沙箱内 `window.montreeArtifact.hostAction`（缺省走 `ChatUiContext.cardHostBridge`） */
+  onHostAction?: (action: string, payload?: Record<string, unknown>) => void | Promise<void>
+  /** 可选：响应沙箱内 `window.montreeArtifact.callTool`（缺省走 `ChatUiContext.cardHostBridge`） */
+  onCallTool?: (req: { toolName: string; args: Record<string, unknown> }) => Promise<unknown> | unknown
+  /** 可选：响应沙箱内 `window.montreeArtifact.updateModelContext`（缺省走 `ChatUiContext.cardHostBridge`） */
+  onUpdateModelContext?: (snapshot: ChatCardUiContextSnapshot) => void
+  /** 可选：响应沙箱内 `window.montreeArtifact.openLink`（缺省走 `ChatUiContext.cardHostBridge` / `onLinkClick`） */
+  onOpenLink?: (url: string) => boolean | void | Promise<boolean | void>
 }
 
 const STATUS_COPY: Record<Extract<ReactBuildStatus, 'building' | 'compiling' | 'restoring' | 'loading'>, string> = {
@@ -75,11 +85,31 @@ const STATUS_COPY: Record<Extract<ReactBuildStatus, 'building' | 'compiling' | '
  * 不另发完成消息，不要求先打开弹窗。iframe 节点按 result.id + mountId 稳定，
  * 只有真实源码变化或用户重跑才重启；ready 仅代表 React 首次 commit。
  */
-export function ReactArtifactCard({ result, threadId, prompting, onSubmit, toolStreaming, toolStatus, onCompile, onExport, colorScheme }: ReactArtifactCardProps) {
+export function ReactArtifactCard({
+  result,
+  threadId,
+  prompting,
+  onSubmit,
+  toolStreaming,
+  toolStatus,
+  onCompile,
+  onExport,
+  colorScheme,
+  onBuildError,
+  onHostAction,
+  onCallTool,
+  onUpdateModelContext,
+  onOpenLink,
+}: ReactArtifactCardProps) {
+  const { onLinkClick, cardHostBridge } = useChatUiContext()
   const [compiledHtml, setCompiledHtml] = useState<string | null>(null)
   const [compileError, setCompileError] = useState<string | null>(null)
   const [frameError, setFrameError] = useState<string | null>(null)
   const [reactCommitted, setReactCommitted] = useState(false)
+  const reactCommittedRef = useRef(reactCommitted)
+  reactCommittedRef.current = reactCommitted
+  const onBuildErrorRef = useRef(onBuildError)
+  onBuildErrorRef.current = onBuildError
   const [showSource, setShowSource] = useState(false)
   const [compileAttempt, setCompileAttempt] = useState(0)
   const [rerunNonce, setRerunNonce] = useState(0)
@@ -138,7 +168,15 @@ export function ReactArtifactCard({ result, threadId, prompting, onSubmit, toolS
     setReactCommitted(false)
     failedRef.current = false
     if (!onCompile) {
-      setCompileError('编译器未注入（宿主需传入 onCompile）')
+      const msg = '编译器未注入（宿主需传入 onCompile）'
+      setCompileError(msg)
+      onBuildErrorRef.current?.({
+        phase: 'compile',
+        message: msg,
+        resultId: result.id,
+        title: result.title,
+        committed: false,
+      })
       return () => {
         cancelled = true
       }
@@ -150,14 +188,31 @@ export function ReactArtifactCard({ result, threadId, prompting, onSubmit, toolS
         setCompiledHtml(response.value)
       } else {
         setCompileError(response.error.message)
+        onBuildErrorRef.current?.({
+          phase: 'compile',
+          message: response.error.message,
+          ...(response.error.code ? { code: response.error.code } : {}),
+          resultId: result.id,
+          title: result.title,
+          committed: false,
+        })
       }
     }).catch(() => {
-      if (!cancelled) setCompileError('编译请求失败')
+      if (cancelled) return
+      const msg = '编译请求失败'
+      setCompileError(msg)
+      onBuildErrorRef.current?.({
+        phase: 'compile',
+        message: msg,
+        resultId: result.id,
+        title: result.title,
+        committed: false,
+      })
     })
     return () => {
       cancelled = true
     }
-  }, [result.id, result.source, result.css, compileAttempt, onCompile])
+  }, [result.id, result.source, result.css, result.title, compileAttempt, onCompile])
 
   const status: ReactBuildStatus = compiledHtml == null
     ? compileError != null
@@ -179,10 +234,18 @@ export function ReactArtifactCard({ result, threadId, prompting, onSubmit, toolS
     const timer = window.setTimeout(() => {
       if (failedRef.current) return
       failedRef.current = true
-      setFrameError('加载超时（30 秒未收到渲染确认），可重新运行')
+      const msg = '加载超时（30 秒未收到渲染确认），可重新运行'
+      setFrameError(msg)
+      onBuildErrorRef.current?.({
+        phase: 'runtime',
+        message: msg,
+        resultId: result.id,
+        title: result.title,
+        committed: false,
+      })
     }, REACT_INLINE_LOADING_TIMEOUT_MS)
     return () => window.clearTimeout(timer)
-  }, [status, mountId])
+  }, [status, mountId, result.id, result.title])
 
   // 挂载占位替换：同 mountId 绑定渲染确认；导出文件保留占位亦无害
   const displayHtml = useMemo(() => {
@@ -194,6 +257,22 @@ export function ReactArtifactCard({ result, threadId, prompting, onSubmit, toolS
     if (displayHtml == null) return
     onExport?.(displayHtml, result.title)
   }
+
+  const effectiveOnCallTool = useMemo(
+    () =>
+      onCallTool ??
+      (cardHostBridge?.onCallTool
+        ? (req: { toolName: string; args: Record<string, unknown> }) =>
+            cardHostBridge.onCallTool!({
+              cardId: result.id,
+              kind: 'react-artifact',
+              toolName: req.toolName,
+              args: req.args,
+              threadId,
+            })
+        : undefined),
+    [cardHostBridge, onCallTool, result.id, threadId],
+  )
 
   const showFrame = displayHtml != null && (status === 'loading' || status === 'ready' || (status === 'runtime-error' && reactCommitted))
 
@@ -272,6 +351,11 @@ export function ReactArtifactCard({ result, threadId, prompting, onSubmit, toolS
               maxHeight={REACT_INLINE_MAX_HEIGHT}
               frameTestId="react-inline-frame"
               className={cn('w-full border-0 bg-transparent transition-opacity motion-reduce:transition-none', status === 'loading' && 'pointer-events-none')}
+              onToolCall={
+                effectiveOnCallTool
+                  ? (req) => effectiveOnCallTool({ toolName: req.toolName, args: req.args })
+                  : undefined
+              }
               onBridgeMessage={(message) => {
                 if (message.kind === 'react-ready') {
                   // 失败优先：同挂载已落失败不被晚到确认覆盖；卸载后不更新
@@ -281,8 +365,45 @@ export function ReactArtifactCard({ result, threadId, prompting, onSubmit, toolS
                   if (failedRef.current) return
                   failedRef.current = true
                   setFrameError(message.message)
+                  onBuildErrorRef.current?.({
+                    phase: 'runtime',
+                    message: message.message,
+                    resultId: result.id,
+                    title: result.title,
+                    committed: reactCommittedRef.current,
+                  })
                 } else if (message.kind === 'analysis-request') {
                   offerDraft({ kind: 'analysis', text: message.text })
+                } else if (message.kind === 'host-action') {
+                  if (onHostAction) {
+                    void onHostAction(message.action, message.payload)
+                  } else {
+                    void cardHostBridge?.onHostAction?.(message.action, message.payload, {
+                      cardId: result.id,
+                      kind: 'react-artifact',
+                      title: result.title,
+                      threadId,
+                    })
+                  }
+                } else if (message.kind === 'model-context') {
+                  const snapshot: ChatCardUiContextSnapshot = {
+                    cardId: result.id,
+                    kind: 'react-artifact',
+                    title: result.title,
+                    ...(message.state ? { state: message.state } : {}),
+                    ...(message.summary ? { summary: message.summary } : {}),
+                    updatedAt: Date.now(),
+                  }
+                  onUpdateModelContext?.(snapshot)
+                  cardHostBridge?.onUpdateModelContext?.(snapshot)
+                } else if (message.kind === 'open-link') {
+                  if (onOpenLink) {
+                    void onOpenLink(message.url)
+                  } else if (cardHostBridge?.onOpenLink) {
+                    void cardHostBridge.onOpenLink(message.url)
+                  } else {
+                    onLinkClick?.(message.url)
+                  }
                 }
               }}
             />

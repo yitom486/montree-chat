@@ -7,7 +7,14 @@
 // 带 requestId 的回执路径成死代码，E2E 主题回执数为 0）。基础主题经 `colorScheme` postMessage 照常同步）、
 // `useArtifactZoom` 改引同包相对 `./artifact-zoom-surface`；其余逐字。
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
-import { parseReactArtifactRequest, REACT_ARTIFACT_REQUEST_MAX_BYTES } from '@yitom/contracts'
+import {
+  parseReactArtifactHostAction,
+  parseReactArtifactModelContext,
+  parseReactArtifactOpenLink,
+  parseReactArtifactRequest,
+  parseReactArtifactToolCall,
+  REACT_ARTIFACT_REQUEST_MAX_BYTES,
+} from '@yitom/contracts'
 import { useArtifactZoom } from './artifact-zoom-surface.js'
 
 import { assembleSandboxDocument } from './sandbox-html.js'
@@ -57,8 +64,10 @@ export function newArtifactMountId(): string {
 }
 
 function hostScript(mountId: string, allowRequests: boolean): string {
-  const requestApi = allowRequests ? `window.montreeArtifact=Object.freeze({requestAnalysis:function(text){if(typeof text!=="string"||!text.trim()||new TextEncoder().encode(text.trim()).byteLength>${REACT_ARTIFACT_REQUEST_MAX_BYTES})return false;send("artifact-request-analysis",text.trim());return true}});` : ''
-  return `<script>(function(){var m=${JSON.stringify(mountId)};document.documentElement.dataset.artifactMountId=m;window.addEventListener("message",function(e){var d=e.data;if(e.source!==parent||!d||d.type!=="artifact-theme"||d.mountId!==m||["light","dark","sepia"].indexOf(d.value)<0)return;document.documentElement.dataset.theme=d.value;if(Number.isSafeInteger(d.requestId)){var id=d.requestId;requestAnimationFrame(function(){requestAnimationFrame(function(){parent.postMessage({type:"artifact-theme-applied",mountId:m,requestId:id},"*")})})}});document.addEventListener("keydown",function(e){if(e.key==="Escape")send("artifact-preview-close",1)},true);function send(t,v){try{var o={mountId:m,type:t,value:v};if(new TextEncoder().encode(JSON.stringify(o)).byteLength>${ARTIFACT_MESSAGE_MAX_BYTES})return;parent.postMessage(o,"*")}catch(e){}}${requestApi}try{send("artifact-ready",1)}catch(e){}var last=0;function report(){try{var now=Date.now();if(now-last<${ARTIFACT_HEIGHT_MIN_INTERVAL_MS})return;last=now;var h=document.documentElement?document.documentElement.scrollHeight:0;send("artifact-height",h||0)}catch(e){}}try{if("ResizeObserver" in window&&document.documentElement){new ResizeObserver(report).observe(document.documentElement)}window.addEventListener("load",report);setTimeout(report,500)}catch(e){}window.addEventListener("error",function(e){try{send("artifact-error",String((e&&e.message)||"error").slice(0,200))}catch(_){}});})();</script>`
+  const requestApi = allowRequests
+    ? `var seq=0;var pending={};window.addEventListener("message",function(e){var d=e.data;if(e.source!==parent||!d||d.mountId!==m||d.type!=="artifact-tool-result")return;var cb=pending[d.callId];if(!cb)return;delete pending[d.callId];if(d.ok)cb[0](d.result);else cb[1](new Error(typeof d.error==="string"?d.error:"tool call failed"))});var api=Object.freeze({requestAnalysis:function(text){if(typeof text!=="string"||!text.trim()||new TextEncoder().encode(text.trim()).byteLength>${REACT_ARTIFACT_REQUEST_MAX_BYTES})return false;return send("artifact-request-analysis",text.trim())},hostAction:function(action,payload){if(typeof action!=="string"||!action.trim())return false;return send("artifact-host-action",{action:action.trim(),payload:payload&&typeof payload==="object"?payload:undefined})},updateModelContext:function(ctx){if(!ctx||typeof ctx!=="object")return false;return send("artifact-model-context",ctx)},openLink:function(url){if(typeof url!=="string"||!url.trim())return false;return send("artifact-open-link",url.trim())},callTool:function(toolName,args){if(typeof toolName!=="string"||!toolName.trim())return Promise.reject(new Error("invalid toolName"));var id="c"+(++seq);return new Promise(function(resolve,reject){pending[id]=[resolve,reject];if(!send("artifact-call-tool",{callId:id,toolName:toolName.trim(),args:args&&typeof args==="object"&&!Array.isArray(args)?args:{}})){delete pending[id];reject(new Error("payload too large"))}else{setTimeout(function(){if(pending[id]){var p=pending[id];delete pending[id];p[1](new Error("tool call timeout"))}},30000)}})}});window.montreeArtifact=api;window.montreeHost=api;`
+    : ''
+  return `<script>(function(){var m=${JSON.stringify(mountId)};document.documentElement.dataset.artifactMountId=m;window.addEventListener("message",function(e){var d=e.data;if(e.source!==parent||!d||d.type!=="artifact-theme"||d.mountId!==m||["light","dark","sepia"].indexOf(d.value)<0)return;document.documentElement.dataset.theme=d.value;if(Number.isSafeInteger(d.requestId)){var id=d.requestId;requestAnimationFrame(function(){requestAnimationFrame(function(){parent.postMessage({type:"artifact-theme-applied",mountId:m,requestId:id},"*")})})}});document.addEventListener("keydown",function(e){if(e.key==="Escape")send("artifact-preview-close",1)},true);function send(t,v){try{var o={mountId:m,type:t,value:v};if(new TextEncoder().encode(JSON.stringify(o)).byteLength>${ARTIFACT_MESSAGE_MAX_BYTES})return false;parent.postMessage(o,"*");return true}catch(e){return false}}${requestApi}try{send("artifact-ready",1)}catch(e){}var last=0;function report(){try{var now=Date.now();if(now-last<${ARTIFACT_HEIGHT_MIN_INTERVAL_MS})return;last=now;var h=document.documentElement?document.documentElement.scrollHeight:0;send("artifact-height",h||0)}catch(e){}}try{if("ResizeObserver" in window&&document.documentElement){new ResizeObserver(report).observe(document.documentElement)}window.addEventListener("load",report);setTimeout(report,500)}catch(e){}window.addEventListener("error",function(e){try{send("artifact-error",String((e&&e.message)||"error").slice(0,200))}catch(_){}});window.addEventListener("unhandledrejection",function(e){try{var r=e&&e.reason;var msg=(r&&typeof r==="object"&&r.message)?r.message:r;send("artifact-error",String(msg||"unhandledrejection").slice(0,200))}catch(_){}});})();</script>`
 }
 
 /**
@@ -86,6 +95,10 @@ export type ArtifactBridgeMessage =
   | { kind: 'react-ready' }
   | { kind: 'error'; message: string }
   | { kind: 'analysis-request'; text: string }
+  | { kind: 'host-action'; action: string; payload?: Record<string, unknown> }
+  | { kind: 'model-context'; state?: Record<string, unknown>; summary?: string }
+  | { kind: 'open-link'; url: string }
+  | { kind: 'call-tool'; callId: string; toolName: string; args: Record<string, unknown> }
 
 export interface ArtifactFrameProps {
   title: string
@@ -101,6 +114,11 @@ export interface ArtifactFrameProps {
   frameTestId?: string
   className?: string
   onBridgeMessage?: (message: ArtifactBridgeMessage) => void
+  onToolCall?: (req: {
+    callId: string
+    toolName: string
+    args: Record<string, unknown>
+  }) => Promise<unknown> | unknown
   allowRequests?: boolean
   colorScheme?: ThemeTransitionTarget
 }
@@ -121,6 +139,7 @@ export function ArtifactFrame({
   frameTestId = 'artifact-frame',
   className,
   onBridgeMessage,
+  onToolCall,
   allowRequests = false,
   colorScheme,
 }: ArtifactFrameProps) {
@@ -152,6 +171,8 @@ export function ArtifactFrame({
   const lastHeightAt = useRef(0)
   const sinkRef = useRef(onBridgeMessage)
   sinkRef.current = onBridgeMessage
+  const onToolCallRef = useRef(onToolCall)
+  onToolCallRef.current = onToolCall
 
   useEffect(() => {
     lastHeight.current = initialHeight
@@ -192,6 +213,56 @@ export function ArtifactFrame({
       if (allowRequests && message.type === 'artifact-request-analysis') {
         const text = parseReactArtifactRequest(message.value)
         if (text) sinkRef.current?.({ kind: 'analysis-request', text })
+        return
+      }
+      if (allowRequests && message.type === 'artifact-host-action') {
+        const parsed = parseReactArtifactHostAction(message.value)
+        if (parsed) sinkRef.current?.({ kind: 'host-action', action: parsed.action, ...(parsed.payload ? { payload: parsed.payload } : {}) })
+        return
+      }
+      if (allowRequests && message.type === 'artifact-model-context') {
+        const parsed = parseReactArtifactModelContext(message.value)
+        if (parsed) sinkRef.current?.({ kind: 'model-context', ...parsed })
+        return
+      }
+      if (allowRequests && message.type === 'artifact-open-link') {
+        const url = parseReactArtifactOpenLink(message.value)
+        if (url) sinkRef.current?.({ kind: 'open-link', url })
+        return
+      }
+      if (allowRequests && message.type === 'artifact-call-tool') {
+        const parsed = parseReactArtifactToolCall(message.value)
+        if (!parsed) return
+        sinkRef.current?.({ kind: 'call-tool', ...parsed })
+        const handler = onToolCallRef.current
+        if (!handler) {
+          frame.contentWindow?.postMessage(
+            { type: 'artifact-tool-result', mountId: expectedMountId, callId: parsed.callId, ok: false, error: '工具调用未配置' },
+            '*',
+          )
+          return
+        }
+        void Promise.resolve(handler(parsed))
+          .then((result) => {
+            if (frameRef.current !== frame) return
+            frame.contentWindow?.postMessage(
+              { type: 'artifact-tool-result', mountId: expectedMountId, callId: parsed.callId, ok: true, result },
+              '*',
+            )
+          })
+          .catch((error) => {
+            if (frameRef.current !== frame) return
+            frame.contentWindow?.postMessage(
+              {
+                type: 'artifact-tool-result',
+                mountId: expectedMountId,
+                callId: parsed.callId,
+                ok: false,
+                error: error instanceof Error && error.message ? error.message : '工具调用失败',
+              },
+              '*',
+            )
+          })
         return
       }
       // 白名单消息；不带函数、IPC 方法名或路径

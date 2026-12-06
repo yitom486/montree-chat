@@ -1,11 +1,14 @@
-import type { ReactNode } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import {
   AgentPermissionCard,
   ChatActivityGroup,
   ChatMessageBubble,
   ChatPanelHeader,
+  ChatUiProvider,
   useChatTimeline,
+  useChatUiContext,
   type AssistantBodyRenderContext,
+  type ChatCardHostBridge,
   type ChatMarkdownTheme,
   type ChatPlanStepAction,
   type ChatSlashCommand,
@@ -83,6 +86,10 @@ export interface ChatPanelProps {
    */
   onEditMessage?: (text: string) => void
   /**
+   * 统一卡片宿主桥（可选）：自动与 `store` 的线程级轻状态快照持久化联动。
+   */
+  cardHostBridge?: ChatCardHostBridge
+  /**
    * 运行时切换后钩（P3 可选）。
    */
   onRuntimeChange?: (runtimeId: string) => void
@@ -129,11 +136,34 @@ export function ChatPanel({
   isPromotedMessage,
   onGenerativeSubmit,
   onEditMessage,
+  cardHostBridge,
   onRuntimeChange,
 }: ChatPanelProps) {
   const state = useChatSessionStore(store)
   const thread = useActiveThread(store)
   const actions = useChatActions(store)
+  const parentUiContext = useChatUiContext()
+
+  const panelUiContext = useMemo(() => {
+    const parentBridge = parentUiContext.cardHostBridge
+    const mergedBridge: ChatCardHostBridge = {
+      ...(parentBridge ?? {}),
+      ...(cardHostBridge ?? {}),
+      getInitialCardState: (cardId: string) =>
+        cardHostBridge?.getInitialCardState?.(cardId) ??
+        parentBridge?.getInitialCardState?.(cardId) ??
+        thread?.uiContextByCardId?.[cardId]?.state,
+      onUpdateModelContext: (snapshot) => {
+        store.updateCardUiContext(snapshot, thread?.id)
+        cardHostBridge?.onUpdateModelContext?.(snapshot)
+        parentBridge?.onUpdateModelContext?.(snapshot)
+      },
+    }
+    return {
+      ...parentUiContext,
+      cardHostBridge: mergedBridge,
+    }
+  }, [cardHostBridge, parentUiContext, store, thread?.id, thread?.uiContextByCardId])
 
   const messages = thread?.feed.messages ?? EMPTY_MESSAGES
   const timeline = useChatTimeline(messages, {
@@ -146,6 +176,7 @@ export function ChatPanel({
   const thinkingValue = state.modelConfig.thinkingLevel ?? thoughtOptions?.[0] ?? ''
 
   return (
+    <ChatUiProvider value={panelUiContext}>
     <div className={className ?? 'flex min-h-0 flex-1 flex-col'} data-testid="chat-panel">
       {headerTitle || statusBadge || headerActions ? (
         <ChatPanelHeader
@@ -255,5 +286,6 @@ export function ChatPanel({
         placeholder={placeholder}
       />
     </div>
+    </ChatUiProvider>
   )
 }

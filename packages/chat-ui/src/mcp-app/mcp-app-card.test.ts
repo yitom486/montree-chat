@@ -3,6 +3,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PresentMcpApp } from '@yitom/contracts'
+import { ChatUiProvider } from '../chat/chat-ui-context.js'
 import { McpAppCard } from './mcp-app-card.js'
 
 ;(globalThis as unknown as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true
@@ -120,5 +121,89 @@ describe('McpAppCard', () => {
       threadId: 'thread-mcp',
       selections: { message: '请帮我深入分析第 3 章' },
     })
+  })
+
+  it('falls back to ChatUiProvider cardHostBridge for openLink, callTool, and updateModelContext', async () => {
+    const onOpenLink = vi.fn()
+    const onCallTool = vi.fn(async () => ({ content: [{ type: 'text', text: 'bridge-ok' }] }))
+    const onUpdateModelContext = vi.fn()
+
+    act(() => {
+      root.render(
+        createElement(ChatUiProvider, {
+          value: {
+            cardHostBridge: {
+              onOpenLink,
+              onCallTool,
+              onUpdateModelContext,
+            },
+          },
+          children: createElement(McpAppCard, {
+            result: makeAppResult(),
+            threadId: 'th-mcp-bridge',
+          }),
+        }),
+      )
+    })
+
+    const iframe = container.querySelector('iframe[data-testid="mcp-app-frame"]') as HTMLIFrameElement
+    const fakeWin = { postMessage: vi.fn() } as unknown as Window
+    Object.defineProperty(iframe, 'contentWindow', { value: fakeWin, configurable: true })
+
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          source: fakeWin,
+          data: {
+            jsonrpc: '2.0',
+            id: 21,
+            method: 'ui/open-link',
+            params: { url: 'https://example.com/docs' },
+          },
+        }),
+      )
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          source: fakeWin,
+          data: {
+            jsonrpc: '2.0',
+            id: 22,
+            method: 'ui/update-model-context',
+            params: { summary: '第 4 章节点', chapter: 4 },
+          },
+        }),
+      )
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          source: fakeWin,
+          data: {
+            jsonrpc: '2.0',
+            id: 23,
+            method: 'tools/call',
+            params: { name: 'doc.lookup', arguments: { id: 'c4' } },
+          },
+        }),
+      )
+      await Promise.resolve()
+    })
+
+    expect(onOpenLink).toHaveBeenCalledWith('https://example.com/docs')
+    expect(onUpdateModelContext).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cardId: 'present-mcp-app-test01',
+        kind: 'mcp-app',
+        title: '文档结构浏览器',
+        summary: '第 4 章节点',
+      }),
+    )
+    expect(onCallTool).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cardId: 'present-mcp-app-test01',
+        kind: 'mcp-app',
+        toolName: 'doc.lookup',
+        args: { id: 'c4' },
+        threadId: 'th-mcp-bridge',
+      }),
+    )
   })
 })

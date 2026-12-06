@@ -46,6 +46,7 @@ import { AGENT_CHAT_COL_CLASS } from '../primitives/AgentChatItem.js'
 import {
   ChatUiProvider,
   useChatUiContext,
+  type ChatCardHostBridge,
   type ChatMarkdownComponents,
   type ChatMarkdownControls,
   type ChatMarkdownRenderProps,
@@ -148,6 +149,8 @@ export interface ChatMessageListProps extends ChatMessageListBubbleContext, HTML
   onGenUiStateChange?: ChatUiContextValue['onGenUiStateChange']
   /** 声明式 UI 卡片初始状态恢复函数 */
   getGenUiInitialState?: ChatUiContextValue['getGenUiInitialState']
+  /** 统一卡片宿主桥（同时服务 GenUiCard / ReactArtifactCard / McpAppCard） */
+  cardHostBridge?: ChatCardHostBridge
   // 其余未知 props（`className/style/onContextMenu/data-*` 等）透传根容器：
   // 右键外壳 `asChild` 经 Slot 把 `onContextMenu` 注入直接子节点，
   // 宿主传包组件作子节点时由此落在根 div，行为与旧裸 div 一致。
@@ -208,6 +211,7 @@ export const ChatMessageList = memo(function ChatMessageList(
     onGenUiAction,
     onGenUiStateChange,
     getGenUiInitialState,
+    cardHostBridge,
     ref,
     theme,
     onPermissionRespond,
@@ -274,6 +278,13 @@ export const ChatMessageList = memo(function ChatMessageList(
       ...(onGenUiAction !== undefined ? { onGenUiAction } : {}),
       ...(onGenUiStateChange !== undefined ? { onGenUiStateChange } : {}),
       ...(getGenUiInitialState !== undefined ? { getGenUiInitialState } : {}),
+      ...(cardHostBridge !== undefined
+        ? {
+            cardHostBridge: parentUiContext.cardHostBridge
+              ? { ...parentUiContext.cardHostBridge, ...cardHostBridge }
+              : cardHostBridge,
+          }
+        : {}),
     }),
     [
       parentUiContext,
@@ -290,6 +301,7 @@ export const ChatMessageList = memo(function ChatMessageList(
       onGenUiAction,
       onGenUiStateChange,
       getGenUiInitialState,
+      cardHostBridge,
     ],
   )
   const streamingAny = messages.some((m) => m.streaming) || prompting

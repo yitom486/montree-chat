@@ -389,4 +389,61 @@ describe('ChatPanel 共享工作记录接线', () => {
     act(() => slot.click())
     expect(submitted).toHaveBeenCalledExactlyOnceWith(payload)
   })
+
+  it('wires cardHostBridge with thread light uiContext persistence inside ChatPanel', async () => {
+    const store = createChatSessionStore(harness())
+    const onHostAction = vi.fn()
+    const present = {
+      schemaVersion: 1,
+      kind: 'gen-ui',
+      id: 'panel-gen-card-1',
+      title: '面板参数卡',
+      spec: {
+        root: 'r',
+        state: { qps: 50 },
+        computed: { doubled: 'qps * 2' },
+        elements: {
+          r: { type: 'Stack', children: ['m1', 'presetBtn', 'actBtn'] },
+          m1: { type: 'Metric', props: { label: '倍速', value: '{{doubled}}' } },
+          presetBtn: { type: 'Button', props: { label: '加倍', action: 'setState', payload: { qps: 150 } } },
+          actBtn: { type: 'Button', props: { label: '跳页', action: 'jump', payload: { page: 2 } } },
+        },
+      },
+    }
+
+    store.appendUser('打开交互面板')
+    store.ingestToolCall({
+      toolCallId: 't-gen-panel',
+      title: 'render_ui',
+      status: 'completed',
+      contentText: JSON.stringify(present),
+    })
+
+    const { GenUiCard } = await import('@yitom/chat-ui/gen-ui')
+    const container = mountPanel({
+      store,
+      runtimes: RUNTIMES,
+      cardHostBridge: { onHostAction },
+      renderBusinessResult: (msg) =>
+        msg.presentResult?.kind === 'gen-ui'
+          ? h(GenUiCard, { result: msg.presentResult })
+          : null,
+    })
+
+    const buttons = container.querySelectorAll<HTMLButtonElement>('[data-testid="gen-ui-button"]')
+    expect(buttons.length).toBeGreaterThanOrEqual(2)
+    await act(async () => {
+      buttons[0]?.click()
+      buttons[1]?.click()
+    })
+
+    expect(container.textContent).toContain('300')
+    expect(onHostAction).toHaveBeenCalledWith(
+      'jump',
+      { page: 2 },
+      expect.objectContaining({ cardId: 'panel-gen-card-1', kind: 'gen-ui' }),
+    )
+    expect(store.getUiContextPrompt()).toContain('panel-gen-card-1')
+    expect(store.getUiContextPrompt()).toContain('qps=150')
+  })
 })

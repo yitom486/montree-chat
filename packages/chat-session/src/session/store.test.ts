@@ -287,3 +287,57 @@ describe('clearActiveThread (P3 追加)', () => {
     ).toContain('first 线程消息')
   })
 })
+
+describe('thread light UI context snapshots (Phase C2)', () => {
+  it('persists, formats, evicts oldest snapshots at cap, and clears on demand or thread reset', () => {
+    const storage = mockStorage()
+    const store = createChatSessionStore({ ...harness(), storage })
+    const activeId = store.getState().activeThreadId!
+
+    store.updateCardUiContext({
+      cardId: 'card-a',
+      kind: 'gen-ui',
+      title: '参数调节',
+      state: { qps: 120 },
+      updatedAt: 100,
+    })
+    store.updateCardUiContext({
+      cardId: 'card-b',
+      kind: 'react-artifact',
+      title: '几何图解',
+      summary: '角度 60°',
+      updatedAt: 200,
+    })
+
+    const prompt = store.getUiContextPrompt()
+    expect(prompt).toContain('[ui-context]')
+    expect(prompt).toContain('card-b')
+    expect(prompt).toContain('qps=120')
+
+    // Re-hydrated store preserves uiContextByCardId
+    const restored = createChatSessionStore({ ...harness(), storage })
+    expect(restored.getUiContextPrompt(activeId)).toContain('角度 60°')
+
+    // Evict oldest entries beyond CHAT_UI_CONTEXT_MAX_CARDS (20)
+    for (let i = 1; i <= 22; i += 1) {
+      store.updateCardUiContext({
+        cardId: `extra-${i}`,
+        kind: 'gen-ui',
+        state: { n: i },
+        updatedAt: 300 + i,
+      })
+    }
+    const thread = store.getState().threads.find((t) => t.id === activeId)!
+    expect(Object.keys(thread.uiContextByCardId ?? {}).length).toBe(20)
+    expect(thread.uiContextByCardId?.['card-a']).toBeUndefined()
+    expect(thread.uiContextByCardId?.['extra-22']).toBeDefined()
+
+    store.clearCardUiContext('extra-22')
+    expect(
+      store.getState().threads.find((t) => t.id === activeId)!.uiContextByCardId?.['extra-22'],
+    ).toBeUndefined()
+
+    store.clearActiveThread()
+    expect(store.getUiContextPrompt()).toBe('')
+  })
+})

@@ -5,6 +5,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ReactArtifactCard } from './react-artifact-card.js'
+import { ChatUiProvider } from '../chat/chat-ui-context.js'
 import type { PresentReactArtifact } from '@yitom/contracts'
 import type { GenerativeSubmitPayload } from '@yitom/chat-core'
 
@@ -208,5 +209,111 @@ describe('ReactArtifactCard', () => {
     expect(h.container.querySelector('iframe')).toBe(frame)
     await act(async () => { finish() })
     expect(h.container.querySelector('[data-testid="artifact-request-confirmation"]')).toBeNull()
+  })
+
+  it('emits structured onBuildError for compile & runtime errors and forwards cardHostBridge messages', async () => {
+    const onBuildError = vi.fn()
+    const failCompile = vi.fn(async () => ({
+      ok: false as const,
+      error: { code: 'SUCRASE_SYNTAX', message: 'SyntaxError line 2' },
+    }))
+    const hFail = mount(result({ id: 'present-react-err-01' }), {
+      onCompile: failCompile as never,
+      onBuildError,
+    })
+    mounted.push(hFail)
+    await act(async () => {})
+    expect(onBuildError).toHaveBeenCalledWith({
+      phase: 'compile',
+      code: 'SUCRASE_SYNTAX',
+      message: 'SyntaxError line 2',
+      resultId: 'present-react-err-01',
+      title: '计数器',
+      committed: false,
+    })
+
+    const onHostAction = vi.fn()
+    const onCallTool = vi.fn(async () => ({ ok: true }))
+    const onUpdateModelContext = vi.fn()
+    const onOpenLink = vi.fn()
+    const onRuntimeBuildError = vi.fn()
+    const onCompile = okCompile('<div id="root">ok</div>')
+
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    mounted.push({ container, root })
+
+    act(() => {
+      root.render(
+        createElement(ChatUiProvider, {
+          value: {
+            cardHostBridge: {
+              onHostAction,
+              onCallTool,
+              onUpdateModelContext,
+              onOpenLink,
+            },
+          },
+          children: createElement(ReactArtifactCard, {
+            result: result({ id: 'present-react-bridge-01' }),
+            threadId: 'th-react',
+            onCompile,
+            onBuildError: onRuntimeBuildError,
+          }),
+        }),
+      )
+    })
+    await act(async () => {})
+
+    const frame = container.querySelector('iframe')!
+    const mountId = /var m="([^"]+)"/.exec(frame.srcdoc)![1]!
+    const emit = (type: string, value: unknown) =>
+      window.dispatchEvent(new MessageEvent('message', { source: frame.contentWindow!, data: { mountId, type, value } }))
+
+    await act(async () => {
+      emit('artifact-react-ready', 1)
+      emit('artifact-host-action', { action: 'saveNote', payload: { text: '结论' } })
+      emit('artifact-model-context', { state: { angle: 30 }, summary: '夹角 30°' })
+      emit('artifact-open-link', 'https://example.com/ref')
+      emit('artifact-call-tool', { callId: 'rc1', toolName: 'calc.run', args: { x: 2 } })
+      await Promise.resolve()
+    })
+
+    expect(onHostAction).toHaveBeenCalledWith(
+      'saveNote',
+      { text: '结论' },
+      { cardId: 'present-react-bridge-01', kind: 'react-artifact', title: '计数器', threadId: 'th-react' },
+    )
+    expect(onUpdateModelContext).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cardId: 'present-react-bridge-01',
+        kind: 'react-artifact',
+        title: '计数器',
+        state: { angle: 30 },
+        summary: '夹角 30°',
+      }),
+    )
+    expect(onOpenLink).toHaveBeenCalledWith('https://example.com/ref')
+    expect(onCallTool).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cardId: 'present-react-bridge-01',
+        kind: 'react-artifact',
+        toolName: 'calc.run',
+        args: { x: 2 },
+        threadId: 'th-react',
+      }),
+    )
+
+    act(() => {
+      emit('artifact-error', 'ReferenceError: x is not defined')
+    })
+    expect(onRuntimeBuildError).toHaveBeenCalledWith({
+      phase: 'runtime',
+      message: 'ReferenceError: x is not defined',
+      resultId: 'present-react-bridge-01',
+      title: '计数器',
+      committed: true,
+    })
   })
 })

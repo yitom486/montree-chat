@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PresentGenUi } from '@yitom/contracts'
 import { GenUiCard, buildGenUiSubmitPayload } from './gen-ui-card.js'
+import { ChatUiProvider } from '../chat/chat-ui-context.js'
 import type { GenerativeSubmitPayload } from '@yitom/chat-core'
 import type { GenUiCatalog } from './gen-ui-types.js'
 
@@ -912,6 +913,91 @@ describe('GenUiCard', () => {
       root.render(createElement(GenUiCard, { result: patchedRes, streaming: false, onStateChange, onAction }))
     })
     expect(container.textContent).toContain('400')
+  })
+
+  it('consumes unified ChatUiProvider cardHostBridge for initial state, hostAction, callTool, and modelContext updates', async () => {
+    const onHostAction = vi.fn()
+    const onCallTool = vi.fn().mockResolvedValue({ statePatch: { qps: 300 }, message: '桥接已同步' })
+    const onUpdateModelContext = vi.fn()
+    const getInitialCardState = vi.fn((cardId: string) =>
+      cardId === 'g-bridge-1' ? { qps: 120 } : undefined,
+    )
+
+    const bridgeRes: PresentGenUi = {
+      schemaVersion: 1,
+      kind: 'gen-ui',
+      id: 'g-bridge-1',
+      title: '统一桥接卡',
+      spec: {
+        root: 'r',
+        state: { qps: 50 },
+        computed: { doubled: 'qps * 2' },
+        elements: {
+          r: { type: 'Stack', children: ['m1', 'btnAct', 'btnTool'] },
+          m1: { type: 'Metric', props: { label: '倍速', value: '{{doubled}}' } },
+          btnAct: {
+            type: 'Button',
+            props: { label: '跳页', action: 'jumpPage', payload: { page: 5 } },
+          },
+          btnTool: {
+            type: 'Button',
+            props: { label: '调工具', action: 'callTool', toolName: 'host.sync', toolArgs: { qps: '{{qps}}' } },
+          },
+        },
+      },
+    }
+
+    act(() => {
+      root.render(
+        createElement(ChatUiProvider, {
+          value: {
+            cardHostBridge: {
+              getInitialCardState,
+              onHostAction,
+              onCallTool,
+              onUpdateModelContext,
+            },
+          },
+          children: createElement(GenUiCard, { result: bridgeRes, threadId: 'th-bridge' }),
+        }),
+      )
+    })
+
+    expect(getInitialCardState).toHaveBeenCalledWith('g-bridge-1')
+    expect(container.textContent).toContain('240')
+    expect(onUpdateModelContext).not.toHaveBeenCalled()
+
+    act(() => {
+      container.querySelectorAll<HTMLButtonElement>('[data-testid="gen-ui-button"]')[0]?.click()
+    })
+    expect(onHostAction).toHaveBeenCalledWith(
+      'jumpPage',
+      { page: 5 },
+      { cardId: 'g-bridge-1', kind: 'gen-ui', title: '统一桥接卡', threadId: 'th-bridge' },
+    )
+
+    await act(async () => {
+      container.querySelectorAll<HTMLButtonElement>('[data-testid="gen-ui-button"]')[1]?.click()
+      await Promise.resolve()
+    })
+    expect(onCallTool).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cardId: 'g-bridge-1',
+        kind: 'gen-ui',
+        toolName: 'host.sync',
+        args: { qps: 120 },
+        threadId: 'th-bridge',
+      }),
+    )
+    expect(container.textContent).toContain('600')
+    expect(onUpdateModelContext).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cardId: 'g-bridge-1',
+        kind: 'gen-ui',
+        title: '统一桥接卡',
+        state: { qps: 300 },
+      }),
+    )
   })
 })
 

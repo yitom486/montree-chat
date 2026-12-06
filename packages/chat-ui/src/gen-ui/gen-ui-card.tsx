@@ -213,12 +213,52 @@ export function GenUiCard({
   className,
 }: GenUiCardProps) {
   const enableZoom = (zoomable ?? !bare) && !streaming
-  const { renderMermaid: ctxRenderMermaid } = useChatUiContext()
+  const { renderMermaid: ctxRenderMermaid, cardHostBridge } = useChatUiContext()
   const resolvedRenderMermaid = renderMermaid ?? ctxRenderMermaid
+  const resolvedExternalInitialState = useMemo(
+    () => externalInitialState ?? cardHostBridge?.getInitialCardState?.(result.id),
+    [externalInitialState, cardHostBridge, result.id],
+  )
+  const resolvedOnAction = useMemo(
+    () =>
+      onAction ??
+      (cardHostBridge?.onHostAction
+        ? (action: string, payload?: Record<string, unknown>) => {
+            void cardHostBridge.onHostAction!(action, payload, {
+              cardId: result.id,
+              kind: 'gen-ui',
+              title: result.title,
+              threadId,
+            })
+          }
+        : undefined),
+    [cardHostBridge, onAction, result.id, result.title, threadId],
+  )
+  const resolvedOnCallTool = useMemo<GenUiCardProps['onCallTool']>(
+    () =>
+      onCallTool ??
+      (cardHostBridge?.onCallTool
+        ? (req) =>
+            cardHostBridge.onCallTool!({
+              cardId: req.result.id,
+              kind: 'gen-ui',
+              toolName: req.toolName,
+              args: req.args,
+              buttonId: req.buttonId,
+              resultKey: req.resultKey,
+              state: req.state,
+              threadId: req.threadId,
+            })
+        : undefined),
+    [cardHostBridge, onCallTool],
+  )
   const baseInitialState = useMemo(() => collectInitialGenUiState(result.spec), [result.spec])
   const mergedInitialState = useMemo(
-    () => (externalInitialState ? { ...baseInitialState, ...externalInitialState } : baseInitialState),
-    [baseInitialState, externalInitialState],
+    () =>
+      resolvedExternalInitialState
+        ? { ...baseInitialState, ...resolvedExternalInitialState }
+        : baseInitialState,
+    [baseInitialState, resolvedExternalInitialState],
   )
   const [state, setState] = useState<GenUiState>(mergedInitialState)
   const prevResultIdRef = useRef(result.id)
@@ -234,7 +274,12 @@ export function GenUiCard({
     const updatedKeys: Array<[string, unknown]> = []
     for (const [k, v] of Object.entries(baseInitialState)) {
       if (!Object.is(prevBase[k], v)) {
-        updatedKeys.push([k, externalInitialState?.[k] !== undefined ? externalInitialState[k] : v])
+        updatedKeys.push([
+          k,
+          resolvedExternalInitialState?.[k] !== undefined
+            ? resolvedExternalInitialState[k]
+            : v,
+        ])
       }
     }
     prevBaseInitialStateRef.current = baseInitialState
@@ -245,7 +290,7 @@ export function GenUiCard({
         return next
       })
     }
-  }, [result.id, baseInitialState, externalInitialState, mergedInitialState])
+  }, [result.id, baseInitialState, resolvedExternalInitialState, mergedInitialState])
 
   const resolvedState = useMemo(
     () => evaluateGenUiComputed(result.spec.computed, state),
@@ -254,10 +299,21 @@ export function GenUiCard({
   const dirtyRef = useRef(false)
   const onStateChangeRef = useRef(onStateChange)
   onStateChangeRef.current = onStateChange
+  const cardHostBridgeRef = useRef(cardHostBridge)
+  cardHostBridgeRef.current = cardHostBridge
+  const cardMetaRef = useRef({ id: result.id, title: result.title })
+  cardMetaRef.current = { id: result.id, title: result.title }
   useEffect(() => {
     if (!dirtyRef.current) return
     dirtyRef.current = false
     onStateChangeRef.current?.(state, resolvedState)
+    cardHostBridgeRef.current?.onUpdateModelContext?.({
+      cardId: cardMetaRef.current.id,
+      kind: 'gen-ui',
+      title: cardMetaRef.current.title,
+      state,
+      updatedAt: Date.now(),
+    })
   }, [state, resolvedState])
   const fieldLabels = useMemo(() => collectFieldLabels(result.spec), [result.spec])
   const submittingRef = useRef(false)
@@ -345,9 +401,9 @@ export function GenUiCard({
       if (streaming || prompting || callingToolRef.current) return { ok: false }
       const rawArgs = resolveGenUiValueDeep(req.args ?? {}, resolvedState)
       const args = isPlainRecord(rawArgs) ? rawArgs : {}
-      if (!onCallTool) {
-        if (onAction) {
-          onAction('callTool', {
+      if (!resolvedOnCallTool) {
+        if (resolvedOnAction) {
+          resolvedOnAction('callTool', {
             toolName: req.toolName,
             args,
             ...(req.resultKey ? { resultKey: req.resultKey } : {}),
@@ -365,7 +421,7 @@ export function GenUiCard({
       setSubmitError(null)
       try {
         const res = await Promise.resolve(
-          onCallTool({
+          resolvedOnCallTool({
             toolName: req.toolName,
             args,
             buttonId: req.buttonId,
@@ -409,7 +465,7 @@ export function GenUiCard({
         setCallingToolButtonId(null)
       }
     },
-    [onAction, onCallTool, onSubmit, patchState, prompting, resolvedState, result, state, streaming, submit, threadId],
+    [resolvedOnAction, resolvedOnCallTool, onSubmit, patchState, prompting, resolvedState, result, state, streaming, submit, threadId],
   )
 
   const runtime = useMemo<GenUiRuntimeContext>(
@@ -423,21 +479,21 @@ export function GenUiCard({
       submitting,
       submittingButtonId,
       submittedButtonId,
-      hasToolCaller: Boolean(onCallTool),
+      hasToolCaller: Boolean(resolvedOnCallTool),
       callingToolButtonId,
       setField,
       resetState,
       patchState,
       submit,
       callTool,
-      triggerAction: onAction,
+      triggerAction: resolvedOnAction,
       renderMermaid: resolvedRenderMermaid,
     }),
     [
       callTool,
       callingToolButtonId,
-      onAction,
-      onCallTool,
+      resolvedOnAction,
+      resolvedOnCallTool,
       onSubmit,
       patchState,
       prompting,

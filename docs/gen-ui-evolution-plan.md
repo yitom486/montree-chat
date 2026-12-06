@@ -121,8 +121,12 @@
    - `@yitom/contracts`：完成 `normalizeGenUiSpec` 宽容归一化（嵌套拍平、别名归一化、缺省 `root` 推断、结构化 `diagnostics`）、Catalog 驱动纯声明式 `buildGenUiToolDescription` / `buildGenUiInlinePrompt`、`applyGenUiPatch` / `applyPresentGenUiPatch` / `GEN_UI_PATCH_TOOL_INPUT_SCHEMA`，以及流式 JSONL 解析器 [`gen-ui-stream.ts`](../packages/contracts/src/agent/gen-ui-stream.ts)（`parseGenUiStream` / `toInlinePresentGenUi`）。
    - `@yitom/chat-core`：完成流式图文混排切分 `splitInlineContent`（支持未闭合 ```` ```gen-ui ````）、复制剥离 `stripInlineGenUiForCopy`，以及 `mergePresentGenUiMessages` 与 `planInlinePresent` 原地 Patch/同 ID 归并。
    - `@yitom/chat-ui`：完成 `GenUiCard` 流式态与热更新同步（`streaming` / `inert` / 骨架 / 状态防误覆盖）、[`gen-ui-inline-card.tsx`](../packages/chat-ui/src/gen-ui/gen-ui-inline-card.tsx)（`InlineGenUiCard`），以及 `ChatMessageBubble` / `ChatUiContext` / `ChatMessageList` 原生内联接线与上下文透传。
-2. **第二批（Milestone 2：阶段 C + 阶段 D SDK 侧）**（待实施）：
-   - 补齐跨卡片统一宿主桥、`chat-session` 轻状态同步、`ReactArtifactCard` 结构化报错/桥协议与旧协议 `@deprecated` 收敛。
+2. **第二批（Milestone 2：阶段 C + 阶段 D SDK 侧）** ✅ 已在本地工作区落地：
+   - `@yitom/chat-core` / `@yitom/chat-ui`：新增统一 [`card-host-bridge.ts`](../packages/chat-core/src/card-host-bridge.ts)（`ChatCardUiContextSnapshot` / `formatUiContextForPrompt`）与 [`chat-ui-context.tsx`](../packages/chat-ui/src/chat/chat-ui-context.tsx) 中的 `ChatCardHostBridge`，在 `GenUiCard`、`InlineGenUiCard`、`McpAppCard` 与 `ReactArtifactCard` 上统一消费。
+   - `@yitom/chat-session`：`ChatThread` 新增 `uiContextByCardId`，`createChatSessionStore` 新增 `updateCardUiContext` / `clearCardUiContext` / `getUiContextPrompt`（受卡片数与字节预算限制并随快照落盘），`ChatPanel` 自动联动 `cardHostBridge`。
+   - `@yitom/contracts` / `artifacts`：为 `component-ui` 与旧版比较结构补齐 `@deprecated` 迁移标注；在 [`react-artifact-actions.ts`](../packages/contracts/src/agent/react-artifact-actions.ts)、[`artifact-frame.tsx`](../packages/chat-ui/src/artifacts/artifact-frame.tsx) 与 [`react-artifact-card.tsx`](../packages/chat-ui/src/artifacts/react-artifact-card.tsx) 完成 `ReactArtifactBuildError` 结构化报错及 `hostAction` / `updateModelContext` / `openLink` / `callTool` 双向沙箱桥接。
+3. **后续（阶段 D 宿主侧配合项，在 Montree 主仓等上层应用推进）**：
+   - 收敛宿主重复 MCP 工具入口、按需更新宿主 `compileReactArtifact` 模板与纯声明式提示词开关。
 
 ### 每一批合入与发版前的强制验收门禁
 

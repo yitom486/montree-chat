@@ -1,6 +1,7 @@
 import type {
   AcpMessageAttachment,
   AcpPlanEntry,
+  ChatCardUiContextSnapshot,
   ChatFeedEvent,
   ChatFeedState,
   ChatFeedToolCall,
@@ -10,6 +11,7 @@ import type { AcpConnectionStatus } from '@yitom/contracts'
 export type {
   AcpMessageAttachment,
   AcpPlanEntry,
+  ChatCardUiContextSnapshot,
   ChatFeedEvent,
   ChatFeedState,
   ChatFeedToolCall,
@@ -29,6 +31,8 @@ export interface ChatThread {
   runtimeId: string
   title: string
   feed: ChatFeedState
+  /** 线程内交互卡片的最近轻状态快照（按 cardId 索引，供跨重挂载恢复与按需提示词注入） */
+  uiContextByCardId?: Record<string, ChatCardUiContextSnapshot>
 }
 
 /** 审批选项视图：对齐宿主 `AcpPermissionOptionView`（`lib/agent/acp-permission.ts`） */
