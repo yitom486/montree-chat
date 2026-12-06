@@ -1,0 +1,134 @@
+// @vitest-environment happy-dom
+import { act, createElement } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ChatUiProvider } from '../chat/chat-ui-context.js'
+import { InlineGenUiCard } from './gen-ui-inline-card.js'
+import type { GenUiComponentProps } from './gen-ui-types.js'
+
+;(globalThis as unknown as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true
+
+function CustomBadgeComp({ props }: GenUiComponentProps) {
+  return createElement('span', { 'data-testid': 'custom-inline-comp' }, `HOST:${String(props.text ?? '')}`)
+}
+
+describe('InlineGenUiCard', () => {
+  let container: HTMLDivElement
+  let root: Root
+
+  beforeEach(() => {
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+  })
+
+  afterEach(() => {
+    act(() => {
+      root.unmount()
+    })
+    container.remove()
+  })
+
+  it('progresses from skeleton to streaming partial elements to interactive card and forwards context handlers', async () => {
+    const onGenUiStateChange = vi.fn()
+    const onGenUiAction = vi.fn()
+    const onGenUiCallTool = vi.fn().mockResolvedValue({ statePatch: { qps: 250 }, message: '同步完成' })
+
+    const wrap = (raw: string, closed: boolean, streaming: boolean) =>
+      createElement(ChatUiProvider, {
+        value: {
+          genUiCatalog: { CustomTag: CustomBadgeComp },
+          getGenUiInitialState: () => ({ qps: 150 }),
+          onGenUiStateChange,
+          onGenUiAction,
+          onGenUiCallTool,
+        },
+        children: createElement(InlineGenUiCard, {
+          cardId: 'inline-card-1',
+          raw,
+          closed,
+          streaming,
+          threadId: 'th-inline',
+        }),
+      })
+
+    // 1. 刚开围栏 -> 骨架占位
+    act(() => {
+      root.render(wrap('{"meta":{"title":"在线推演"}}\n{"state":{"qps":100', false, true))
+    })
+    expect(container.querySelector('[data-testid="gen-ui-inline-skeleton"]')).not.toBeNull()
+    expect(container.textContent).toContain('在线推演')
+
+    // 2. 流式行陆续到达 -> 就地长出已到达元素与宿主扩展组件，处于流式锁定态
+    const partialRaw = [
+      '{"meta":{"title":"在线推演"}}',
+      '{"state":{"qps":100},"computed":{"cost":"qps * 10"}}',
+      '{"id":"root","type":"Stack","children":["kpi","custom","btnTool","btnAct"]}',
+      '{"id":"kpi","type":"Metric","props":{"label":"费用","value":"{{cost}}"}}',
+      '{"id":"custom","type":"CustomTag","props":{"text":"ctx"}}',
+      '',
+    ].join('\n')
+    act(() => {
+      root.render(wrap(partialRaw, false, true))
+    })
+    expect(container.querySelector('[data-testid="gen-ui-card"]')).not.toBeNull()
+    // 继承初始持久化态 150 -> cost = 1500
+    expect(container.textContent).toContain('1500')
+    expect(container.querySelector('[data-testid="custom-inline-comp"]')?.textContent).toBe('HOST:ctx')
+    expect(container.querySelector('[data-testid="gen-ui-streaming-footer"]')).not.toBeNull()
+
+    // 3. 围栏闭合 -> 解锁按钮并透传 callTool / action / stateChange
+    const closedRaw =
+      partialRaw +
+      [
+        '{"id":"btnTool","type":"Button","props":{"label":"调工具","action":"callTool","toolName":"sync.cost","toolArgs":{"qps":"{{qps}}"}}}',
+        '{"id":"btnAct","type":"Button","props":{"label":"跳页","action":"jump","payload":{"page":3}}}',
+      ].join('\n')
+
+    act(() => {
+      root.render(wrap(closedRaw, true, false))
+    })
+    expect(container.querySelector('[data-testid="gen-ui-streaming-footer"]')).toBeNull()
+
+    await act(async () => {
+      container.querySelectorAll<HTMLButtonElement>('[data-testid="gen-ui-button"]')[0]?.click()
+      await Promise.resolve()
+    })
+    expect(onGenUiCallTool).toHaveBeenCalledWith(
+      expect.objectContaining({
+        toolName: 'sync.cost',
+        args: { qps: 150 },
+        threadId: 'th-inline',
+      }),
+    )
+    expect(container.textContent).toContain('2500')
+    expect(onGenUiStateChange).toHaveBeenCalledWith(
+      'inline-card-1',
+      expect.objectContaining({ qps: 250 }),
+      expect.objectContaining({ cost: 2500 }),
+    )
+
+    act(() => {
+      container.querySelectorAll<HTMLButtonElement>('[data-testid="gen-ui-button"]')[1]?.click()
+    })
+    expect(onGenUiAction).toHaveBeenCalledWith(
+      'jump',
+      { page: 3 },
+      { cardId: 'inline-card-1', title: '在线推演' },
+    )
+  })
+
+  it('renders graceful fallback error when closed payload has no valid spec', () => {
+    act(() => {
+      root.render(
+        createElement(InlineGenUiCard, {
+          cardId: 'bad-1',
+          raw: 'invalid-payload',
+          closed: true,
+          streaming: false,
+        }),
+      )
+    })
+    expect(container.querySelector('[data-testid="gen-ui-inline-error"]')).not.toBeNull()
+  })
+})

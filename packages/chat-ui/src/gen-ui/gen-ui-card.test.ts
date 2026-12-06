@@ -1,0 +1,924 @@
+// @vitest-environment happy-dom
+import { act, createElement } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { PresentGenUi } from '@yitom/contracts'
+import { GenUiCard, buildGenUiSubmitPayload } from './gen-ui-card.js'
+import type { GenerativeSubmitPayload } from '@yitom/chat-core'
+import type { GenUiCatalog } from './gen-ui-types.js'
+
+;(globalThis as unknown as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true
+
+function makeDashboardResult(): PresentGenUi {
+  return {
+    schemaVersion: 1,
+    kind: 'gen-ui',
+    id: 'present-gen-ui-dash01',
+    title: '方案对比看板',
+    summary: '3 项核心指标 + 趋势图 + 交互决策',
+    spec: {
+      root: 'root',
+      elements: {
+        root: { type: 'Stack', props: { gap: 'md' }, children: ['kpis', 'tabs', 'form', 'submit'] },
+        kpis: { type: 'Grid', props: { columns: 2 }, children: ['m1', 'm2'] },
+        m1: { type: 'Metric', props: { label: '渲染成功率', value: '98.5%', change: '+42%', trend: 'up' } },
+        m2: { type: 'Metric', props: { label: '首屏耗时', value: '12ms', change: '-65%', trend: 'down' } },
+        tabs: {
+          type: 'Tabs',
+          props: {
+            tabs: [
+              { id: 'chart', label: '趋势图' },
+              { id: 'table', label: '数据表' },
+            ],
+          },
+          children: ['chartBar', 'cmpTable'],
+        },
+        chartBar: {
+          type: 'Chart',
+          props: {
+            chartType: 'bar',
+            title: '各模型成功率',
+            xKey: 'model',
+            data: [
+              { model: 'Claude', score: 96 },
+              { model: 'GPT-5', score: 94 },
+              { model: 'Gemini', score: 92 },
+            ],
+          },
+        },
+        cmpTable: {
+          type: 'Table',
+          props: {
+            columns: [
+              { key: 'name', label: '方案' },
+              { key: 'cost', label: '开销', align: 'right' },
+            ],
+            rows: [
+              { name: '方案 B', cost: 80 },
+              { name: '方案 A', cost: 20 },
+              { name: '方案 C', cost: 50 },
+            ],
+          },
+        },
+        form: { type: 'Stack', children: ['sel', 'slider', 'chk', 'inp'] },
+        sel: {
+          type: 'Select',
+          props: {
+            id: 'plan',
+            label: '推荐方案',
+            defaultValue: 'A',
+            options: [
+              { value: 'A', label: '方案 A' },
+              { value: 'B', label: '方案 B' },
+            ],
+          },
+        },
+        slider: { type: 'Slider', props: { id: 'budget', label: '预算上限', min: 10, max: 100, step: 10, defaultValue: 40, unit: '万' } },
+        chk: {
+          type: 'Checklist',
+          props: {
+            id: 'checks',
+            label: '前置确认',
+            items: [
+              { id: 'sec', label: '安全沙箱', checked: true },
+              { id: 'theme', label: '主题适配', checked: false },
+            ],
+          },
+        },
+        inp: { type: 'Input', props: { id: 'note', label: '补充说明', defaultValue: '先灰度' } },
+        submit: { type: 'Button', props: { label: '应用该方案', action: 'submit', payload: { source: 'dashboard' } } },
+      },
+    },
+  }
+}
+
+describe('GenUiCard', () => {
+  let container: HTMLDivElement
+  let root: Root
+
+  beforeEach(() => {
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+  })
+
+  afterEach(() => {
+    act(() => {
+      root.unmount()
+    })
+    container.remove()
+  })
+
+  it('renders KPIs, SVG bar chart, tabs switching and sortable table', () => {
+    act(() => {
+      root.render(createElement(GenUiCard, { result: makeDashboardResult(), threadId: 't-1' }))
+    })
+
+    expect(container.textContent).toContain('方案对比看板')
+    expect(container.textContent).toContain('98.5%')
+    expect(container.querySelector('[data-testid="gen-ui-chart"] svg')).not.toBeNull()
+
+    // Switch to second tab (Table)
+    const tabBtns = Array.from(container.querySelectorAll('[role="tab"]'))
+    expect(tabBtns).toHaveLength(2)
+    act(() => {
+      ;(tabBtns[1] as HTMLButtonElement).click()
+    })
+    expect(container.querySelector('[data-testid="gen-ui-table"]')).not.toBeNull()
+
+    // Sort by numeric column '开销'
+    const costHeaderBtn = Array.from(container.querySelectorAll('th button')).find((b) =>
+      b.textContent?.includes('开销'),
+    ) as HTMLButtonElement
+    act(() => {
+      costHeaderBtn.click()
+    })
+    const rowsAsc = Array.from(container.querySelectorAll('tbody tr')).map((r) => r.textContent)
+    expect(rowsAsc[0]).toContain('方案 A')
+    expect(rowsAsc[2]).toContain('方案 B')
+  })
+
+  it('renders pie/donut and line charts without external chart libraries', () => {
+    const res: PresentGenUi = {
+      schemaVersion: 1,
+      kind: 'gen-ui',
+      id: 'present-gen-ui-charts',
+      title: '多图表视图',
+      spec: {
+        root: 'root',
+        elements: {
+          root: { type: 'Grid', props: { columns: 2 }, children: ['pie', 'line'] },
+          pie: {
+            type: 'Chart',
+            props: {
+              chartType: 'donut',
+              data: [
+                { name: '前端', value: 60 },
+                { name: '后端', value: 40 },
+              ],
+            },
+          },
+          line: {
+            type: 'Chart',
+            props: {
+              chartType: 'area',
+              xKey: 'day',
+              data: [
+                { day: '周一', pv: 10 },
+                { day: '周二', pv: 30 },
+              ],
+            },
+          },
+        },
+      },
+    }
+    act(() => {
+      root.render(createElement(GenUiCard, { result: res }))
+    })
+    const charts = container.querySelectorAll('[data-testid="gen-ui-chart"] svg')
+    expect(charts).toHaveLength(2)
+  })
+
+  it('collects interactive state changes and invokes onSubmit with structured payload', async () => {
+    const onSubmit = vi.fn()
+    act(() => {
+      root.render(
+        createElement(GenUiCard, {
+          result: makeDashboardResult(),
+          threadId: 'thread-42',
+          onSubmit,
+        }),
+      )
+    })
+
+    // Select '方案 B'
+    const planB = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === '方案 B')
+    act(() => {
+      planB?.click()
+    })
+
+    // Check '主题适配'
+    const checkboxes = Array.from(container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'))
+    act(() => {
+      checkboxes[1]?.click()
+    })
+
+    // Click submit button
+    const submitBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('应用该方案'),
+    )
+    await act(async () => {
+      submitBtn?.click()
+    })
+
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+    const payload = onSubmit.mock.calls[0]![0]
+    expect(payload.resultId).toBe('present-gen-ui-dash01')
+    expect(payload.threadId).toBe('thread-42')
+    expect(payload.selections.plan).toBe('B')
+    expect(payload.selections.checks).toEqual(['sec', 'theme'])
+    expect(payload.selections.budget).toBe('40')
+    expect(payload.selections.note).toBe('先灰度')
+    expect(payload.selections.source).toBe('dashboard')
+    expect(payload.displayText).toContain('推荐方案=B')
+    expect(payload.promptText).toContain('[gen-ui-submit resultId=present-gen-ui-dash01]')
+  })
+
+  it('degrades unknown component types gracefully while still rendering children', () => {
+    const res: PresentGenUi = {
+      schemaVersion: 1,
+      kind: 'gen-ui',
+      id: 'present-gen-ui-unknown',
+      title: '容错测试',
+      spec: {
+        root: 'root',
+        elements: {
+          root: { type: 'FancyFutureWidget', children: ['inner'] },
+          inner: { type: 'Text', props: { text: '子内容依然可见' } },
+        },
+      },
+    }
+    act(() => {
+      root.render(createElement(GenUiCard, { result: res }))
+    })
+    expect(container.querySelector('[data-testid="gen-ui-unknown"]')?.textContent).toContain('FancyFutureWidget')
+    expect(container.textContent).toContain('子内容依然可见')
+  })
+
+  it('supports host custom catalog components and onOpenInPane', () => {
+    const onAction = vi.fn()
+    const onOpenInPane = vi.fn()
+    const customCatalog: GenUiCatalog = {
+      Citation: ({ props, runtime }) =>
+        createElement(
+          'button',
+          {
+            type: 'button',
+            'data-testid': 'host-citation',
+            onClick: () => runtime.triggerAction?.('open-citation', { chapter: props.chapter }),
+          },
+          `引用：${String(props.chapter)}`,
+        ),
+    }
+    const res: PresentGenUi = {
+      schemaVersion: 1,
+      kind: 'gen-ui',
+      id: 'present-gen-ui-custom',
+      title: '宿主扩展组件',
+      spec: {
+        root: 'c',
+        elements: {
+          c: { type: 'Citation', props: { chapter: '第三章' } },
+        },
+      },
+    }
+
+    act(() => {
+      root.render(
+        createElement(GenUiCard, {
+          result: res,
+          catalog: customCatalog,
+          onAction,
+          onOpenInPane,
+        }),
+      )
+    })
+
+    act(() => {
+      ;(container.querySelector('[data-testid="host-citation"]') as HTMLButtonElement).click()
+    })
+    expect(onAction).toHaveBeenCalledWith('open-citation', { chapter: '第三章' })
+
+    const paneBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('展开面板'),
+    )
+    act(() => {
+      paneBtn?.click()
+    })
+    expect(onOpenInPane).toHaveBeenCalledWith(res)
+  })
+
+  it('shows immediate submitting feedback on async submit and supports instant reset/setState and custom action fallback', async () => {
+    let resolveSubmit!: () => void
+    const onSubmit = vi.fn(
+      (_payload: GenerativeSubmitPayload) =>
+        new Promise<void>((resolve) => {
+          resolveSubmit = resolve
+        }),
+    )
+    const res: PresentGenUi = {
+      schemaVersion: 1,
+      kind: 'gen-ui',
+      id: 'present-gen-ui-responsive',
+      title: '按钮实时响应测试',
+      spec: {
+        root: 'root',
+        elements: {
+          root: { type: 'Stack', children: ['sel', 'btns'] },
+          sel: {
+            type: 'Select',
+            props: {
+              id: 'mode',
+              label: '模式',
+              defaultValue: 'fast',
+              options: [
+                { value: 'fast', label: '快速' },
+                { value: 'deep', label: '深度' },
+              ],
+            },
+          },
+          btns: { type: 'Stack', props: { direction: 'horizontal' }, children: ['preset', 'reset', 'custom'] },
+          preset: { type: 'Button', props: { label: '切到深度', action: 'setState', payload: { mode: 'deep' } } },
+          reset: { type: 'Button', props: { label: '重置', action: 'reset' } },
+          custom: { type: 'Button', props: { label: '立即执行', action: 'confirm', payload: { source: 'cta' } } },
+        },
+      },
+    }
+
+    act(() => {
+      root.render(createElement(GenUiCard, { result: res, threadId: 't-resp', onSubmit }))
+    })
+
+    const presetBtn = container.querySelector('[data-action="setState"]') as HTMLButtonElement
+    const resetBtn = container.querySelector('[data-action="reset"]') as HTMLButtonElement
+    const customBtn = container.querySelector('[data-action="confirm"]') as HTMLButtonElement
+    const deepRadio = Array.from(container.querySelectorAll('[role="radio"]')).find((b) => b.textContent === '深度') as HTMLButtonElement
+
+    // 1) setState updates local state in 0ms and flashes feedback
+    expect(deepRadio.getAttribute('aria-checked')).toBe('false')
+    act(() => {
+      presetBtn.click()
+    })
+    expect(deepRadio.getAttribute('aria-checked')).toBe('true')
+    expect(presetBtn.textContent).toContain('已应用')
+
+    // 2) reset restores initial state in 0ms and flashes feedback
+    act(() => {
+      resetBtn.click()
+    })
+    expect(deepRadio.getAttribute('aria-checked')).toBe('false')
+    expect(resetBtn.textContent).toContain('已重置')
+
+    // 3) custom action without onAction falls back to onSubmit and shows immediate 发送中… -> 已提交
+    act(() => {
+      customBtn.click()
+    })
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+    expect(onSubmit.mock.calls[0]?.[0]?.selections).toMatchObject({ mode: 'fast', action: 'confirm', source: 'cta' })
+    expect(customBtn.textContent).toContain('发送中…')
+    expect(customBtn.getAttribute('aria-busy')).toBe('true')
+    expect(customBtn.disabled).toBe(true)
+
+    await act(async () => {
+      resolveSubmit()
+      await Promise.resolve()
+    })
+    expect(customBtn.textContent).toContain('已提交')
+    expect(customBtn.disabled).toBe(false)
+  })
+
+  it('updates metrics, charts, threshold lines, and conditional callouts in 0ms locally without invoking onSubmit', () => {
+    const onSubmit = vi.fn()
+    const res: PresentGenUi = {
+      schemaVersion: 1,
+      kind: 'gen-ui',
+      id: 'present-gen-ui-local-reactive',
+      title: '零往返实时推演看板',
+      spec: {
+        root: 'root',
+        state: { threshold: 430, opts: ['eu', 'cache'] },
+        computed: {
+          p95: "455 - (has(opts, 'eu') ? 35 : 0) - (has(opts, 'cache') ? 15 : 0)",
+          savings: "has(opts, 'light') ? 2400 : 0",
+          alerting: 'p95 > threshold',
+        },
+        elements: {
+          root: { type: 'Stack', children: ['kpis', 'chart', 'warn', 'threshold', 'opts'] },
+          kpis: { type: 'Grid', props: { columns: 2 }, children: ['mP95', 'mSave'] },
+          mP95: { type: 'Metric', props: { label: '预计 P95', value: '{{p95}}ms' } },
+          mSave: { type: 'Metric', props: { label: '月省成本', value: '${{savings}}' } },
+          chart: {
+            type: 'Chart',
+            props: {
+              chartType: 'bar',
+              xKey: 'region',
+              thresholdKey: 'threshold',
+              data: [
+                { region: '欧区', p95: "{{455 - (has(opts, 'eu') ? 35 : 0)}}" },
+                { region: '亚太', p95: 380 },
+              ],
+            },
+          },
+          warn: {
+            type: 'Callout',
+            visibleWhen: 'alerting',
+            props: { tone: 'warning', title: '超出阈值', content: '当前 P95={{p95}}ms > {{threshold}}ms' },
+          },
+          threshold: { type: 'Slider', props: { id: 'threshold', label: 'P95 阈值', min: 350, max: 500, step: 10, defaultValue: 430, unit: 'ms' } },
+          opts: {
+            type: 'Checklist',
+            props: {
+              id: 'opts',
+              label: '优化项',
+              items: [
+                { id: 'eu', label: '欧区节点扩容' },
+                { id: 'cache', label: '延长缓存 TTL' },
+                { id: 'light', label: '分流至轻量模型' },
+              ],
+            },
+          },
+        },
+      },
+    }
+
+    act(() => {
+      root.render(createElement(GenUiCard, { result: res, threadId: 't-local', onSubmit }))
+    })
+
+    // 初始：eu+cache 勾选 -> p95=405ms, threshold=430ms, savings=$0, 不告警；勾选文本无删除线
+    expect(container.textContent).toContain('405ms')
+    expect(container.textContent).toContain('$0')
+    expect(container.textContent).not.toContain('超出阈值')
+    expect(container.querySelector('[data-testid="gen-ui-chart-threshold"]')?.textContent).toContain('430')
+    const euSpan = Array.from(container.querySelectorAll('[data-testid="gen-ui-checklist"] span')).find(
+      (el) => el.textContent === '欧区节点扩容',
+    )
+    expect(euSpan?.className).not.toContain('line-through')
+
+    // 1) 取消勾选 eu -> p95 立刻跳到 440ms (>430ms)，0ms 出现告警 Callout
+    const checkboxes = Array.from(container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'))
+    act(() => {
+      checkboxes[0]?.click()
+      checkboxes[2]?.click()
+    })
+    expect(container.textContent).toContain('440ms')
+    expect(container.textContent).toContain('$2400')
+    expect(container.textContent).toContain('超出阈值')
+    expect(container.textContent).toContain('当前 P95=440ms > 430ms')
+
+    // 2) 拖动滑块把阈值调高到 460 -> 0ms 更新阈值线，告警自动消失
+    const slider = container.querySelector('input[type="range"]') as HTMLInputElement
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
+      setter?.call(slider, '460')
+      slider.dispatchEvent(new Event('input', { bubbles: true }))
+      slider.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(container.querySelector('[data-testid="gen-ui-chart-threshold"]')?.textContent).toContain('460')
+    expect(container.textContent).not.toContain('超出阈值')
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  it('renders Stepper, Switch, Accordion, FlipCard, KeyValue, Diagram, and formatted Text with 0ms linkage', () => {
+    const res: PresentGenUi = {
+      schemaVersion: 1,
+      kind: 'gen-ui',
+      id: 'present-gen-ui-diverse-components',
+      title: 'TCP 握手交互拆解',
+      spec: {
+        root: 'root',
+        state: { step: 0, tlsEnabled: false },
+        computed: {
+          rttCount: 'tlsEnabled ? 2 : 1',
+        },
+        elements: {
+          root: { type: 'Stack', children: ['intro', 'tls', 'kv', 'stepper', 'acc', 'flip', 'diag'] },
+          intro: { type: 'Text', props: { content: '关键机制：**三次握手** 与 `SYN/ACK` 序号确认。' } },
+          tls: { type: 'Switch', props: { id: 'tlsEnabled', label: '启用 TLS 1.3', defaultValue: false } },
+          kv: {
+            type: 'KeyValue',
+            props: {
+              items: [
+                { key: '握手耗时', value: '{{rttCount}} RTT' },
+                { key: '状态', value: '已就绪', tone: 'success' },
+              ],
+            },
+          },
+          stepper: {
+            type: 'Stepper',
+            props: {
+              id: 'step',
+              steps: [
+                { title: 'SYN', description: '客户端发送初始序列号' },
+                { title: 'SYN-ACK', description: '服务端回复确认号' },
+              ],
+            },
+            children: ['s1Note', 's2Note'],
+          },
+          s1Note: { type: 'Badge', props: { label: '阶段1详情' } },
+          s2Note: { type: 'Badge', props: { label: '阶段2详情' } },
+          acc: {
+            type: 'Accordion',
+            props: {
+              items: [{ title: '为什么不是两次？', content: '防止**历史失效报文**重连。', defaultOpen: false }],
+            },
+          },
+          flip: {
+            type: 'FlipCard',
+            props: { cards: [{ front: 'SYN 报文标志位？', back: 'Synchronize Sequence Numbers' }] },
+          },
+          diag: {
+            type: 'Diagram',
+            props: { title: '握手时序', code: '```mermaid\nsequenceDiagram\nA->>B: SYN\n```' },
+          },
+        },
+      },
+    }
+
+    const renderedMermaid: string[] = []
+    act(() => {
+      root.render(
+        createElement(GenUiCard, {
+          result: res,
+          threadId: 't-diverse',
+          renderMermaid: (src: string) => {
+            renderedMermaid.push(src)
+            return createElement('div', { 'data-testid': 'mock-mermaid' }, src)
+          },
+        }),
+      )
+    })
+
+    // Text 行内加粗与行内代码
+    expect(container.querySelector('strong')?.textContent).toBe('三次握手')
+    expect(container.querySelector('code')?.textContent).toBe('SYN/ACK')
+
+    // Switch 0ms 切换联动 KeyValue
+    expect(container.textContent).toContain('1 RTT')
+    const sw = container.querySelector('[data-testid="gen-ui-switch"]') as HTMLButtonElement
+    act(() => {
+      sw.click()
+    })
+    expect(sw.getAttribute('aria-checked')).toBe('true')
+    expect(container.textContent).toContain('2 RTT')
+
+    // Stepper 下一步切换显示子内容
+    expect(container.textContent).toContain('阶段1详情')
+    const nextBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('下一步')) as HTMLButtonElement
+    act(() => {
+      nextBtn.click()
+    })
+    expect(container.textContent).toContain('阶段2详情')
+
+    // Accordion 展开
+    const accBtn = Array.from(container.querySelectorAll('[data-testid="gen-ui-accordion"] button'))[0] as HTMLButtonElement
+    act(() => {
+      accBtn.click()
+    })
+    expect(container.textContent).toContain('历史失效报文')
+
+    // FlipCard 翻转
+    const flipBtn = container.querySelector('[data-testid="gen-ui-flipcard"] button') as HTMLButtonElement
+    expect(flipBtn.textContent).toContain('SYN 报文标志位？')
+    act(() => {
+      flipBtn.click()
+    })
+    expect(flipBtn.textContent).toContain('Synchronize Sequence Numbers')
+
+    // Diagram 剥离围栏后走 renderMermaid 槽位
+    expect(renderedMermaid.length).toBeGreaterThanOrEqual(1)
+    expect([...new Set(renderedMermaid)]).toEqual(['sequenceDiagram\nA->>B: SYN'])
+    expect(container.querySelector('[data-testid="mock-mermaid"]')?.textContent).toBe('sequenceDiagram\nA->>B: SYN')
+  })
+
+  it('renderHeaderActions receives live state & resolvedState across user interactions', () => {
+    const snapshots: Array<{ checked: unknown; doubled: unknown }> = []
+    act(() => {
+      root.render(
+        createElement(GenUiCard, {
+          result: {
+            schemaVersion: 1,
+            kind: 'gen-ui',
+            id: 'g-header',
+            title: '实时状态槽测试',
+            spec: {
+              root: 'sw',
+              state: { enabled: false },
+              computed: { labelCount: 'enabled ? 2 : 0' },
+              elements: {
+                sw: { type: 'Switch', props: { id: 'enabled', label: '启用开关' } },
+              },
+            },
+          },
+          renderHeaderActions: ({ state, resolvedState }) => {
+            snapshots.push({ checked: state.enabled, doubled: resolvedState.labelCount })
+            return createElement('span', { 'data-testid': 'header-slot-count' }, String(resolvedState.labelCount))
+          },
+        }),
+      )
+    })
+
+    expect(container.querySelector('[data-testid="header-slot-count"]')?.textContent).toBe('0')
+    expect(snapshots[snapshots.length - 1]).toEqual({ checked: false, doubled: 0 })
+
+    const switchBtn = container.querySelector('[role="switch"]') as HTMLButtonElement
+    act(() => {
+      switchBtn.click()
+    })
+
+    expect(container.querySelector('[data-testid="header-slot-count"]')?.textContent).toBe('2')
+    expect(snapshots[snapshots.length - 1]).toEqual({ checked: true, doubled: 2 })
+  })
+
+  it('supports zoomable={false} and bare mode without zoom portal, and renders in SSR', () => {
+    const simpleResult: PresentGenUi = {
+      schemaVersion: 1,
+      kind: 'gen-ui',
+      id: 'g-bare',
+      title: '轻量嵌入卡',
+      summary: '无弹层',
+      spec: {
+        root: 'txt',
+        elements: {
+          txt: { type: 'Text', props: { content: '正文内容' } },
+        },
+      },
+    }
+
+    act(() => {
+      root.render(createElement(GenUiCard, { result: simpleResult, zoomable: false }))
+    })
+    expect(container.querySelector('[data-testid="gen-ui-card"]')?.textContent).toContain('轻量嵌入卡')
+    expect(container.querySelector('[data-testid="gen-ui-card"]')?.textContent).toContain('正文内容')
+    expect(container.querySelector('button[title="放大查看"]')).toBeNull()
+
+    act(() => {
+      root.render(createElement(GenUiCard, { result: simpleResult, bare: true }))
+    })
+    const bareCard = container.querySelector('[data-testid="gen-ui-card"]')
+    expect(bareCard?.getAttribute('data-present-id')).toBe('g-bare')
+    expect(bareCard?.querySelector('h4')).toBeNull()
+    expect(bareCard?.textContent).toContain('正文内容')
+    expect(container.querySelector('button[title="放大查看"]')).toBeNull()
+
+    const ssrBare = renderToStaticMarkup(createElement(GenUiCard, { result: simpleResult, bare: true }))
+    expect(ssrBare).toContain('data-testid="gen-ui-card"')
+    expect(ssrBare).toContain('正文内容')
+
+    const ssrNoZoom = renderToStaticMarkup(createElement(GenUiCard, { result: simpleResult, zoomable: false }))
+    expect(ssrNoZoom).toContain('轻量嵌入卡')
+    expect(ssrNoZoom).toContain('正文内容')
+  })
+
+  it('hydrates from initialState and notifies onStateChange only after user mutations', () => {
+    const res: PresentGenUi = {
+      schemaVersion: 1,
+      kind: 'gen-ui',
+      id: 'g-persist',
+      title: '状态持久化',
+      spec: {
+        root: 'root',
+        state: { count: 1, enabled: false },
+        computed: { doubled: 'count * 2' },
+        elements: {
+          root: { type: 'Stack', children: ['val', 'toggle', 'inc'] },
+          val: { type: 'Text', props: { content: '当前={{count}} 双倍={{doubled}}' } },
+          toggle: { type: 'Switch', props: { id: 'enabled', label: '开关' } },
+          inc: { type: 'Button', props: { label: '设为9', action: 'setState', payload: { count: 9 } } },
+        },
+      },
+    }
+    const onStateChange = vi.fn()
+    act(() => {
+      root.render(
+        createElement(GenUiCard, {
+          result: res,
+          initialState: { count: 4, enabled: true },
+          onStateChange,
+        }),
+      )
+    })
+
+    expect(container.textContent).toContain('当前=4 双倍=8')
+    expect(container.querySelector('[data-testid="gen-ui-switch"]')?.getAttribute('aria-checked')).toBe('true')
+    expect(onStateChange).not.toHaveBeenCalled()
+
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-action="setState"]')?.click()
+    })
+    expect(container.textContent).toContain('当前=9 双倍=18')
+    expect(onStateChange).toHaveBeenCalledTimes(1)
+    expect(onStateChange).toHaveBeenLastCalledWith(
+      { count: 9, enabled: true },
+      { count: 9, enabled: true, doubled: 18 },
+    )
+  })
+
+  it('executes structured callTool action, resolves toolArgs expressions, and writes statePatch/resultKey back', async () => {
+    const res: PresentGenUi = {
+      schemaVersion: 1,
+      kind: 'gen-ui',
+      id: 'g-tool',
+      title: '端侧工具联动',
+      spec: {
+        root: 'root',
+        state: { query: 'latency', limit: 5, rowsCount: 0 },
+        computed: {
+          hasRows: 'rowsCount > 0',
+        },
+        elements: {
+          root: { type: 'Stack', children: ['run', 'rawBtn', 'doneBanner'] },
+          run: {
+            type: 'Button',
+            props: {
+              label: '查询指标',
+              action: 'callTool',
+              toolName: 'metrics.query',
+              toolArgs: { q: '{{query}}', top: '{{limit * 2}}' },
+              resultKey: 'lastSummary',
+            },
+          },
+          rawBtn: {
+            type: 'Button',
+            props: {
+              label: '拉取摘要',
+              action: 'callTool',
+              toolName: 'metrics.raw',
+              resultKey: 'rawText',
+            },
+          },
+          doneBanner: {
+            type: 'Text',
+            visibleWhen: 'hasRows',
+            props: { content: '结果={{lastSummary}} | 摘要={{rawText}}' },
+          },
+        },
+      },
+    }
+    const onStateChange = vi.fn()
+    const onCallTool = vi.fn(async (req) => {
+      if (req.toolName === 'metrics.query') {
+        return {
+          statePatch: { rowsCount: 3 },
+          value: 'P95=120ms',
+          message: '已刷新',
+        }
+      }
+      return 'OK-RAW'
+    })
+
+    act(() => {
+      root.render(
+        createElement(GenUiCard, {
+          result: res,
+          threadId: 'th-tool',
+          onCallTool,
+          onStateChange,
+        }),
+      )
+    })
+
+    expect(container.textContent).not.toContain('P95=120ms')
+
+    await act(async () => {
+      container.querySelectorAll<HTMLButtonElement>('[data-action="callTool"]')[0]?.click()
+      await Promise.resolve()
+    })
+
+    expect(onCallTool).toHaveBeenCalledWith(
+      expect.objectContaining({
+        toolName: 'metrics.query',
+        args: { q: 'latency', top: 10 },
+        resultKey: 'lastSummary',
+        threadId: 'th-tool',
+      }),
+    )
+    expect(container.textContent).toContain('结果=P95=120ms')
+    expect(onStateChange).toHaveBeenCalled()
+
+    await act(async () => {
+      container.querySelectorAll<HTMLButtonElement>('[data-action="callTool"]')[1]?.click()
+      await Promise.resolve()
+    })
+    expect(container.textContent).toContain('摘要=OK-RAW')
+  })
+
+  it('surfaces callTool errors without corrupting state and falls back when onCallTool is omitted', async () => {
+    const res: PresentGenUi = {
+      schemaVersion: 1,
+      kind: 'gen-ui',
+      id: 'g-tool-err',
+      title: '工具错误处理',
+      spec: {
+        root: 'btn',
+        state: { flag: 'init' },
+        elements: {
+          btn: {
+            type: 'Button',
+            props: {
+              label: '执行',
+              action: 'callTool',
+              toolName: 'fail.tool',
+              toolArgs: { flag: '{{flag}}' },
+            },
+          },
+        },
+      },
+    }
+    const onCallTool = vi.fn().mockResolvedValueOnce({ error: '权限不足' })
+    act(() => {
+      root.render(createElement(GenUiCard, { result: res, onCallTool }))
+    })
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-action="callTool"]')?.click()
+      await Promise.resolve()
+    })
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('权限不足')
+
+    const onSubmit = vi.fn()
+    act(() => {
+      root.render(createElement(GenUiCard, { result: res, threadId: 't-fb', onSubmit }))
+    })
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-action="callTool"]')?.click()
+      await Promise.resolve()
+    })
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+    expect(onSubmit.mock.calls[0]?.[0]?.selections).toMatchObject({
+      action: 'callTool',
+      toolName: 'fail.tool',
+      flag: 'init',
+    })
+  })
+
+  it('supports streaming progressive rendering with inert guard and syncs late state without spurious onStateChange', () => {
+    const onStateChange = vi.fn()
+    const onAction = vi.fn()
+    const emptyRes: PresentGenUi = {
+      schemaVersion: 1,
+      kind: 'gen-ui',
+      id: 'g-stream-1',
+      title: '流式卡片',
+      spec: { root: 'r', elements: {} },
+    }
+    act(() => {
+      root.render(createElement(GenUiCard, { result: emptyRes, streaming: true, onStateChange, onAction }))
+    })
+    expect(container.querySelector('[data-testid="gen-ui-streaming-skeleton"]')).not.toBeNull()
+    expect(container.querySelector('[aria-busy="true"]')).not.toBeNull()
+    expect(onStateChange).not.toHaveBeenCalled()
+
+    const partialRes: PresentGenUi = {
+      schemaVersion: 1,
+      kind: 'gen-ui',
+      id: 'g-stream-1',
+      title: '流式卡片',
+      spec: {
+        root: 'r',
+        state: { qps: 120 },
+        computed: { total: 'qps * 2' },
+        elements: {
+          r: { type: 'Stack', children: ['m1', 'm_missing', 'btn'] },
+          m1: { type: 'Metric', props: { label: '吞吐', value: '{{total}}' } },
+          btn: { type: 'Button', props: { label: '触发', action: 'openChapter' } },
+        },
+      },
+    }
+    act(() => {
+      root.render(createElement(GenUiCard, { result: partialRes, streaming: true, onStateChange, onAction }))
+    })
+    expect(container.textContent).toContain('240')
+    expect(container.querySelector('[data-testid="gen-ui-streaming-footer"]')).not.toBeNull()
+    const btnDuringStream = container.querySelector<HTMLButtonElement>('[data-testid="gen-ui-button"]')
+    expect(btnDuringStream?.disabled).toBe(true)
+    act(() => {
+      btnDuringStream?.click()
+    })
+    expect(onAction).not.toHaveBeenCalled()
+    expect(onStateChange).not.toHaveBeenCalled()
+
+    // 流式结束解锁交互
+    act(() => {
+      root.render(createElement(GenUiCard, { result: partialRes, streaming: false, onStateChange, onAction }))
+    })
+    expect(container.querySelector('[data-testid="gen-ui-streaming-footer"]')).toBeNull()
+    const btnReady = container.querySelector<HTMLButtonElement>('[data-testid="gen-ui-button"]')
+    expect(btnReady?.disabled).toBe(false)
+    act(() => {
+      btnReady?.click()
+    })
+    expect(onAction).toHaveBeenCalledTimes(1)
+
+    // 同 ID 增量 Patch 更新 state 时同步更新，不清空用户后续修改的其他字段
+    const patchedRes: PresentGenUi = {
+      ...partialRes,
+      spec: {
+        ...partialRes.spec,
+        state: { qps: 200 },
+      },
+    }
+    act(() => {
+      root.render(createElement(GenUiCard, { result: patchedRes, streaming: false, onStateChange, onAction }))
+    })
+    expect(container.textContent).toContain('400')
+  })
+})
+
+describe('buildGenUiSubmitPayload', () => {
+  it('formats empty state cleanly', () => {
+    const out = buildGenUiSubmitPayload({ id: 'g1', title: '确认框' }, 't1', {})
+    expect(out.displayText).toContain('已点击确认')
+    expect(out.promptText).toContain('- action: confirm')
+  })
+})

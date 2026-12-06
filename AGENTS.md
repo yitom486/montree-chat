@@ -1,60 +1,75 @@
 # montree-chat — 协作与发版约定
 
-六包锁步发布的聊天 SDK。对外只依赖 `react`/`react-dom` peer，组件不读宿主 store、不碰 IPC/Electron。
+五包锁步发布的通用 ACP 聊天 SDK（`contracts`、`chat-core`、`chat-ui`、`chat-session`、`chat`）。对外只依赖 `react`/`react-dom` peer（`^19.2.0`；OpenUI 入口另需可选 peer `@openuidev/react-lang`），组件不读宿主 store、不碰 IPC/Electron。
+
+> 注：原 `annotations` 与 `reader-core` 已于 `0.2.0` 迁回 `montree` 主仓，本仓仅保留通用聊天能力、GenUI、MCP Apps 与可选 OpenUI 渲染基础设施。
 
 ## 发版
 
 发版只走 GitHub Actions，不要在本机 `npm publish`。
 
-1. **改版本号**：`packages/*/package.json` 六个包同步改成同一版本（`contracts`、`annotations`、`reader-core`、`chat-core`、`chat-ui`、`chat-session`）。版本不一致会让消费方出现多份 branded 类型实例。
+1. **改版本号**：`packages/*/package.json` 五个包同步改成同一版本（`contracts`、`chat-core`、`chat-ui`、`chat-session`、`chat`），同步更新 `packages/chat/package.json`、各内部依赖范围与 `CHANGELOG.md`。
 2. **本地验绿**：
    ```bash
    bun install
-   bun run typecheck     # tsc --noEmit
-   bun run test          # vitest run，当前 90 文件 / 706 用例
-   bun run build         # 六包 tsc -p tsconfig.build.json
+   bun run typecheck                  # tsc --noEmit
+   bun run lint:ext                   # 原生 ESM 相对导入后缀门禁
+   bun run test -- --maxWorkers=2     # vitest run（当前 70 文件 / 572 用例；长文性能用例可用 CHAT_PERF_BUDGET_MS=6000）
+   bun run build                      # 五包按拓扑序 tsc -b 构建
+   bun scripts/publish.ts --check     # 核对五包版本一致与拓扑序
    ```
 3. **提交并推 master**，然后打标签推标签触发发布：
    ```bash
-   git tag pkg-v0.1.15
+   git tag pkg-v0.2.6
    git push origin master
-   git push origin pkg-v0.1.15
+   git push origin pkg-v0.2.6
    ```
 4. **监视到绿**：
    ```bash
    gh run list --workflow publish --limit 3
    gh run watch <run-id>
    ```
-   `publish.yml` 只监听 `pkg-v*` 标签，在 ubuntu 上 `bun install && bun run build`，再执行 `bun scripts/publish.ts`：逐包比对 `npm view <name>@<version>`，已发布的跳过，因此**重跑标签幂等**，不会重复发同一版本。
-5. **发完核对**：`npm view @yitom/chat-ui@<version> version` 逐个确认；消费方升级前不要改动应用侧代码。
+   `publish.yml` 只监听 `pkg-v*` 标签，在 ubuntu 上依次执行 `bun install`、`typecheck`、`lint:ext`、`test`、`build`，再运行 `bun scripts/publish.ts`：校验五包版本一致与 tag 版本匹配后，按依赖拓扑序逐包比对 `npm view <name>@<version>`，已发布的跳过，因此**重跑标签幂等**，不会重复发同一版本。
+5. **发完核对**：`npm view @yitom/chat@<version> version` 与 `npm view @yitom/chat-ui@<version> version` 逐个确认；消费方升级前不要改动应用侧代码。
 
-失败时先看 `gh run view <run-id> --log-failed`。常见原因：`NPM_TOKEN` secret 过期、某包版本已存在但内容不同（需换版本号而不是覆盖）、六包版本不一致。
+失败时先看 `gh run view <run-id> --log-failed`。常见原因：`NPM_TOKEN` secret 过期、某包版本已存在但内容不同（需换版本号而不是覆盖）、五包版本不一致或与 `pkg-v*` 标签不匹配。
 
 标签推上去却没有新工作流时（`gh run list --workflow publish` 里看不到该标签），说明这次 push 事件没被接收：删标签重推即可，`publish.ts` 幂等，已发的包会跳过。
 
 ```bash
-git push origin :refs/tags/pkg-v0.1.15
-git push origin pkg-v0.1.15
+git push origin :refs/tags/pkg-v0.2.6
+git push origin pkg-v0.2.6
 ```
 
 ## 版本与兼容
 
-- 六包版本号必须一致；`chat-ui` 的 peer 要求 `react`/`react-dom` `^19.2.8`。
+- 五包版本号必须一致；`chat-ui` / `chat-session` / `chat` 的 peer 要求均为 `react`/`react-dom` `^19.2.0`；`chat-ui` 与 `chat` 另声明可选 peer `@openuidev/react-lang` `^1.2.1`。
 - 新增公开 prop 属于 minor 变更，删除或改签名必须 major，并在包 README 的接口表同步。
 - 组件不引入宿主依赖：业务副作用、认证、模型请求一律经回调回宿主。
 
 ## 消费方接入
 
-- `@import "@yitom/chat-ui/styles.css";` 一次即可拿到形态与动效（关键帧、九格加载器、正文排版、动效 token）。宿主**只负责配色**：提供 shadcn 语义变量（`--foreground`/`--muted-foreground`/`--border`/`--card`/`--muted`/`--primary`），不配也有兜底值，不会出现隐形文字。
-- `packages/chat-ui/README.md#从其他项目接入`：安装、Tailwind `@source`、必需的主题 token、`ChatMessageList` 受控用法、业务槽位。
+- `@import "@yitom/chat-ui/styles.css";`（或 `@import "@yitom/chat/styles.css";`）一次即可拿到形态与动效（关键帧、九格加载器、正文排版、动效 token）。宿主**只负责配色**：提供 shadcn 语义变量（`--foreground`/`--muted-foreground`/`--border`/`--card`/`--muted`/`--primary`），不配也有兜底值，不会出现隐形文字。
+- `packages/chat/README.md`：单包聚合入口与各环境子路径导入。
+- `packages/chat-ui/README.md#从其他项目接入`：安装、Tailwind `@source`、必需的主题 token、`ChatMessageList` 受控用法、OpenUI 与业务槽位。
 - `packages/chat-session/README.md`：线程 store、ACP ingest、异步回合与可选 `ChatPanel`。
 - 形态与动效归包，配色归宿主。新增动画时关键帧进 `packages/chat-ui/src/styles.css`（`@layer components`，宿主的 utilities 优先），不要在宿主里复制。
 
+## 0.2.0 – 0.2.6 变更摘要
+
+- **0.2.6**：新增可选 `@yitom/chat-ui/open-ui` 与 `@yitom/chat/open-ui`（`ChatOpenUICard` / `createOpenUIAssistantBody`），基于可选 peer `@openuidev/react-lang`。
+- **0.2.5**：`GenUiCard` 新增 `bare` 与 `zoomable` 控制；`ChatPendingPermission.requestId` 等审批字段兼容 `string | number`。
+- **0.2.4**：支持已闭合 `montree-present` 围栏流式即嵌；`GenUiCard` 标题栏支持 `renderHeaderActions` 实时动作槽。
+- **0.2.3**：`GEN_UI_BUILTIN_TYPES` 扩展至 25 种（新增 `Stepper`/`Accordion`/`FlipCard`/`Diagram`/`Switch`/`KeyValue`）；`planInlinePresent` 自动将未写围栏的展示卡归位主回答。
+- **0.2.2**：全家族补充 `sideEffects` 树摇声明，新增 `@yitom/chat-ui/gen-ui` / `@yitom/chat/gen-ui` 轻入口，补齐 `ChatMarkdown`/`ChatComposer`/`ChatMessageList`/`ChatPanel` 宿主扩展槽。
+- **0.2.1**：新增零 `eval` / 零 `new Function` 的端侧表达式求值引擎（`gen-ui-expr.ts`）与顶栏紧凑配额徽章 `ChatQuotaBadge`。
+- **0.2.0**：剥离 `annotations`、`reader-core` 与 Montree 阅读器/桌面专属契约，收敛为 5 包通用聊天 SDK；新增声明式 `GenUiCard` 体系、SEP-1865 `McpAppCard` Host、流式稳定分块与按需 Markdown 插件子集。
+
 ## 0.1.22 变更
 
-- 新增统一聚合出口包 `@yitom/chat`（`packages/chat`），通过 Subpath Exports 一站式聚合 contracts、reader-core、annotations、chat-core、chat-ui、chat-session 与 styles.css。
+- 新增统一聚合出口包 `@yitom/chat`（`packages/chat`），通过 Subpath Exports 一站式聚合核心包与 styles.css。
 - 根入口提供开箱即用的通用 Agent 聊天组件与核心数据契约，彻底消除消费方在 package.json 中配置多包 overrides 的心智负担。
-- 全家族 7 包版本号统一锁步升至 `0.1.22`。
+- 全家族版本号统一锁步升至 `0.1.22`。
 
 ## 0.1.20 变更
 

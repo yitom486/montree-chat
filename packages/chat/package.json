@@ -13,10 +13,14 @@
     "@yitom/contracts": "^0.2.6"
   },
   "peerDependencies": {
+    "@openuidev/react-lang": "^1.2.1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },
   "peerDependenciesMeta": {
+    "@openuidev/react-lang": {
+      "optional": true
+    },
     "react": {
       "optional": true
     },
@@ -41,11 +45,27 @@
       "types": "./dist/chat-ui.d.ts",
       "default": "./dist/chat-ui.js"
     },
+    "./chat-ui/core": {
+      "types": "./dist/chat-ui-core.d.ts",
+      "default": "./dist/chat-ui-core.js"
+    },
     "./chat-ui/styles.css": "./dist/styles.css",
     "./styles.css": "./dist/styles.css",
+    "./markdown": {
+      "types": "./dist/markdown.d.ts",
+      "default": "./dist/markdown.js"
+    },
     "./gen-ui": {
       "types": "./dist/gen-ui.d.ts",
       "default": "./dist/gen-ui.js"
+    },
+    "./artifacts": {
+      "types": "./dist/artifacts.d.ts",
+      "default": "./dist/artifacts.js"
+    },
+    "./mcp-app": {
+      "types": "./dist/mcp-app.d.ts",
+      "default": "./dist/mcp-app.js"
     },
     "./open-ui": {
       "types": "./dist/open-ui.d.ts",

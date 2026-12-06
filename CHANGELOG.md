@@ -1,8 +1,18 @@
 # 更新日志
 
-记录 montree-chat 各包（`@yitom/*`，锁步发布）的主要变更。
+记录 montree-chat 各包（`@yitom/*`，五包锁步发布）的主要变更。
 
 ## [未发布]
+
+- **工程与发版护栏加固**：`scripts/publish.ts` 改为显式拓扑序发布并校验五包锁步版本及 `pkg-v*` tag 一致性（支持 `--check` 预检）；`.github/workflows/publish.yml` 补充 `typecheck`、`lint:ext` 与 `test` 门禁。
+- **依赖与无障碍修复**：统一 `chat-ui` / `chat-session` / `chat` 的 `react`/`react-dom` peer 范围为 `^19.2.0`；为 `@yitom/chat` 补齐可选 peer `@openuidev/react-lang`；`styles.css` 在 `prefers-reduced-motion: reduce` 下同步停止 `.chat-shimmer-text` 动画；`chat-markdown.test.ts` 长文性能用例显式设置 `15_000`ms 超时以匹配 `CHAT_PERF_BUDGET_MS=6000`。
+- **`chat-ui` 阶段一模块化重构**：
+  - 将 `packages/chat-ui/src/` 按功能拆分为 `primitives/`、`chat/`、`markdown/`、`gen-ui/`、`artifacts/`、`mcp-app/`、`legacy/` 与 `headless/`；
+  - 新增细粒度子路径出口 `@yitom/chat-ui/core`、`/markdown`、`/artifacts`、`/mcp-app`（并在 `@yitom/chat` 同步暴露 `./chat-ui/core`、`/markdown`、`/artifacts`、`/mcp-app`）；
+  - 将 `GenerativeSubmitPayload` 迁入 `@yitom/chat-core`、解除 `ChatUiContext` 对 `streamdown` 的类型耦合、抽取共享沙箱组装器 `sandbox-html.ts`、将 `gen-ui-catalog.tsx` 拆分为助手与布局/展示/输入三组文件，并为旧卡 `ComponentUiCard` / `ComponentUiCardLazy` 标注 `@deprecated`。
+- **GenUI 状态持久化与 `callTool` 闭环**：`GenUiCard` 新增 `initialState`、`onStateChange` 与 `onCallTool`（支持 `Button(action: "callTool")` 对 `toolArgs` 中的 `{{expr}}` 求值并将结果写回本地 `state`，驱动 `computed`/`visibleWhen` 实时重算）。
+- **显式任务计划节点关联与内置 `ChatPlanCard`**：`AcpPlanEntry` 扩展 `id` / `dependsOn` / `toolCallIds` / `presentResultIds` / `approvalRequestId` / `detail`，新增 `summarizePlanDetails`、`linkPlanEntriesToMessages` 与 `promotePlan` 时间线选项；新增内置语义化组件 `ChatPlanCard` 并设为 `role: 'plan'` 默认回退渲染。
+- **文档全量同步**：更新根目录 `README.md`、`AGENTS.md`、`CHANGELOG.md` 及 `chat` / `chat-ui` / `chat-core` / `chat-session` 四个包 README 至 `0.2.x` 现行架构。
 
 ## [0.2.6] - 2026-12-05
 
@@ -15,6 +25,12 @@
 - **chat-ui：`GenUiCard` 支持 `bare` 与 `zoomable` 控制**：新增可选 `bare?: boolean`（无外层标题栏与卡片边框的轻量嵌入模式，且默认关闭放大弹层）与 `zoomable?: boolean`（传 `false` 可跳过 `ArtifactZoomSurface` / `createPortal`，兼容服务端 `renderToStaticMarkup` 与桌面原生窗口叠加场景）。
 - **chat-session：审批 `requestId` 兼容 `string | number`**：`ChatPendingPermission.requestId`、`ChatTransportPort.respondPermission`、`ChatSessionStore.clearPermission` 与 `mapPermissionRequest` 同步放宽为 `string | number`（完全向后兼容 `number`）。
 - 全部 `@yitom/*` 锁步升级到 0.2.5。
+
+## [0.2.4] - 2026-12-05
+
+- **chat-core：支持已闭合 `montree-present` 围栏流式即嵌**：流式回答中已闭合的展示围栏即可就地嵌入呈现结果，无需等待整回合结束。
+- **chat-ui：`GenUiCard` 新增标题栏实时动作槽**：新增 `renderHeaderActions({ result, state, resolvedState })` 与 `onOpenInPane`，宿主可在标题栏右侧接入状态感知动作按钮或副屏打开能力。
+- 全部 `@yitom/*` 锁步升级到 0.2.4。
 
 ## [0.2.3] - 2026-12-05
 
@@ -29,6 +45,19 @@
 - **chat-ui：`ChatComposer` 宿主交互扩展口**：新增 `ref: ChatComposerHandle`（`focus()` / `textarea`）、`hasAttachments`、`headerSlot`、`attachmentsSlot`、`onPaste` / `onPasteFiles`、`onKeyDown`、`onModifierEnter`（支持 `Ctrl+Enter` 插队）、`enterBehaviorWhileRunning`（`'steer' | 'submit'`）、`submitLabel` / `submitIcon` / `hideDefaultSend`。
 - **chat-ui / chat-session：`ChatMessageBubble` / `ChatMessageList` / `ChatPanel` 助手正文与复制控制槽**：新增 `renderAssistantBody`（可插入结构化块、证据卡或错误提示卡，返回 `null` 回退默认 Markdown）与 `getCopyText`（定制复制文本或返回 `null` 隐藏复制按钮）。
 - 全部 `@yitom/*` 锁步升级到 0.2.2。
+
+## [0.2.1] - 2026-12-05
+
+- **chat-ui：`GenUiCard` 端侧 0ms 响应式联动与截断输出恢复**：新增零 `eval` / 零 `new Function` 表达式求值引擎 `gen-ui-expr.ts`，支持衍生指标、条件显隐与图表联动；新增纯 SVG 图表组件 `GenUiChart` 与顶栏紧凑配额徽章 `ChatQuotaBadge`；增强截断/包装 JSON 展示结果的容错恢复。
+- **chat-ui & chat-session：`ChatComposer` 与 `ChatPanel` 体验扩展**：`ChatComposer` 支持 `/` 斜杠命令补全与运行中 `onSteer` 中途引导；`ChatPanel` 支持 `headerTitle`、`statusBadge`、`headerActions`、`commands`、`onSteer` 等扩展能力。
+- 全部 `@yitom/*` 锁步升级到 0.2.1。
+
+## [0.2.0] - 2026-12-05
+
+- **架构收敛（去阅读器/桌面域耦合）**：移除 `packages/annotations`、`packages/reader-core`、Montree 桌面 IPC/阅读器契约及批注提议卡片（迁回 `montree` 主仓）；`chat-core` 新增 `enrichToolMessage` / `finalizeMessages` 扩展钩子，`chat-session` 新增 `transformThreadMessages`，`chat-ui` 新增 `renderToolOverride` / `renderToolFailureGuide` / `renderMessageExtras` / `isPromotedMessage` 通用扩展槽。
+- **声明式 GenUI 卡片与 SEP-1865 MCP Apps Host**：`contracts` 与 `chat-ui` 新增 `GenUiCard` / `GenUiCardLazy` 及 19 类基础组件目录，以及隔离 iframe + JSON-RPC 2.0 桥接的 `McpAppCard` / `McpAppCardLazy`。
+- **Markdown 流式优化**：`ChatMarkdown` 新增增量前缀规范化缓存、按需 `code`/`math`/`mermaid` 插件子集与 Mermaid 流式占位兜底。
+- 全部 `@yitom/*` 锁步升级到 0.2.0。
 
 ## [0.1.26] - 2026-10-22
 

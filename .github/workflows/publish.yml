@@ -16,6 +16,11 @@ jobs:
           node-version: 20
           registry-url: https://registry.npmjs.org
       - run: bun install
+      - run: bun run typecheck
+      - run: bun run lint:ext
+      - run: bun run test -- --maxWorkers=2
+        env:
+          CHAT_PERF_BUDGET_MS: '6000'
       - run: bun run build
       - name: publish changed packages
         run: bun scripts/publish.ts

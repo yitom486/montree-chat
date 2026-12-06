@@ -1,0 +1,569 @@
+import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { LayoutGrid, PanelRightOpen } from 'lucide-react'
+import { COMPONENT_UI_MAX_SUBMIT_BYTES, type GenUiElement, type GenUiSpec, type PresentGenUi } from '@yitom/contracts'
+import { ArtifactZoomSurface } from '../artifacts/artifact-zoom-surface.js'
+import { BeuiAgentProgress } from '../primitives/BeuiAgentProgress.js'
+import { Button } from '../primitives/button.js'
+import { cn } from '../primitives/cn.js'
+import { useChatUiContext } from '../chat/chat-ui-context.js'
+import type { GenerativeSubmitPayload } from '@yitom/chat-core'
+import {
+  RESULT_CARD_HEADER,
+  RESULT_CARD_ICON,
+  RESULT_CARD_SUMMARY,
+  resultCardClassName,
+} from '../primitives/result-card.js'
+import { DEFAULT_GEN_UI_CATALOG } from './gen-ui-catalog.js'
+import { evaluateGenUiComputed, evaluateGenUiCondition, resolveGenUiValue } from './gen-ui-expr.js'
+import {
+  collectInitialGenUiState,
+  type GenUiCardProps,
+  type GenUiCatalog,
+  type GenUiRuntimeContext,
+  type GenUiState,
+  type GenUiToolCallResult,
+} from './gen-ui-types.js'
+
+const MAX_RENDER_DEPTH = 16
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function resolveGenUiValueDeep(value: unknown, scope: Record<string, unknown>, depth = 0): unknown {
+  if (depth > 8) return value
+  if (typeof value === 'string') return resolveGenUiValue(value, scope)
+  if (Array.isArray(value)) return value.map((item) => resolveGenUiValueDeep(item, scope, depth + 1))
+  if (isPlainRecord(value)) {
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(value)) {
+      out[k] = resolveGenUiValueDeep(v, scope, depth + 1)
+    }
+    return out
+  }
+  return value
+}
+
+function collectFieldLabels(spec: GenUiSpec): Map<string, string> {
+  const labels = new Map<string, string>()
+  for (const [elId, el] of Object.entries(spec.elements)) {
+    const p = el.props ?? {}
+    const fieldId = typeof p.id === 'string' && p.id.trim() ? p.id.trim() : elId
+    if (typeof p.label === 'string' && p.label.trim()) {
+      labels.set(fieldId, p.label.trim())
+    }
+  }
+  return labels
+}
+
+function normalizeStateForSelections(state: GenUiState): Record<string, string | string[]> {
+  const out: Record<string, string | string[]> = {}
+  for (const [key, val] of Object.entries(state)) {
+    if (Array.isArray(val)) {
+      out[key] = val.map((item) => String(item))
+    } else if (val === null || val === undefined) {
+      out[key] = ''
+    } else if (typeof val === 'object') {
+      out[key] = JSON.stringify(val)
+    } else {
+      out[key] = String(val)
+    }
+  }
+  return out
+}
+
+/** 纯函数：将 GenUI 交互态 + 按钮负载组装成可读展示文案与发给模型的后续输入 */
+export function buildGenUiSubmitPayload(
+  result: Pick<PresentGenUi, 'id' | 'title'>,
+  threadId: string,
+  state: GenUiState,
+  fieldLabels?: Map<string, string>,
+  extraPayload?: Record<string, unknown>,
+  buttonLabel?: string,
+): GenerativeSubmitPayload {
+  const merged: GenUiState = { ...state, ...(extraPayload ?? {}) }
+  const selections = normalizeStateForSelections(merged)
+  const entries = Object.entries(selections)
+  const displayParts = entries.map(([key, value]) => {
+    const label = fieldLabels?.get(key) ?? key
+    const text = Array.isArray(value) ? (value.length ? value.join('、') : '（未选）') : value || '（空）'
+    return `${label}=${text}`
+  })
+  const actionPrefix = buttonLabel && buttonLabel !== '确认' ? `「${buttonLabel}」` : ''
+  const displayText =
+    displayParts.length > 0
+      ? `已提交${actionPrefix}（来自「${result.title}」）：${displayParts.join('；')}`
+      : `已点击${actionPrefix || '确认'}（来自「${result.title}」）`
+
+  const promptLines = [
+    `[gen-ui-submit resultId=${result.id}]`,
+    `界面「${result.title}」的用户交互提交${actionPrefix ? `（动作：${buttonLabel}）` : ''}：`,
+    ...(entries.length > 0
+      ? entries.map(([key, value]) => `- ${key}: ${Array.isArray(value) ? value.join(', ') : value}`)
+      : ['- action: confirm']),
+    '请基于以上交互结果继续回复（同一会话的后续回合）。',
+  ]
+
+  return {
+    resultId: result.id,
+    threadId,
+    title: result.title,
+    selections,
+    displayText,
+    promptText: promptLines.join('\n'),
+  }
+}
+
+class GenUiErrorBoundary extends Component<{ children: ReactNode }, { failed: string | null }> {
+  state = { failed: null as string | null }
+  static getDerivedStateFromError(error: unknown) {
+    return { failed: error instanceof Error ? error.message : '渲染失败' }
+  }
+  componentDidCatch() {}
+  render() {
+    if (this.state.failed) {
+      return (
+        <p className="rounded-md border border-destructive/30 bg-destructive/5 px-2.5 py-2 text-[11px] text-muted-foreground">
+          该交互界面渲染失败（{this.state.failed.slice(0, 120)}），可重试或改用普通回复。
+        </p>
+      )
+    }
+    return this.props.children
+  }
+}
+
+function UnknownGenUiElement({ type, children }: { type: string; children?: ReactNode }) {
+  return (
+    <div
+      className="rounded-lg border border-dashed border-border/60 bg-muted/25 px-2.5 py-2 text-[11px] text-muted-foreground"
+      data-testid="gen-ui-unknown"
+    >
+      <p className="font-mono text-[10px]">未注册组件：{type}（已容错跳过）</p>
+      {children ? <div className="mt-1.5 space-y-1.5">{children}</div> : null}
+    </div>
+  )
+}
+
+function renderGenUiElement(
+  elementId: string,
+  elements: Record<string, GenUiElement>,
+  catalog: GenUiCatalog,
+  runtime: GenUiRuntimeContext,
+  visiting: Set<string>,
+  depth: number,
+): ReactNode {
+  if (depth > MAX_RENDER_DEPTH || visiting.has(elementId)) return null
+  const el = elements[elementId]
+  if (!el) return null
+
+  const cond =
+    el.visibleWhen ?? (typeof el.props?.visibleWhen === 'string' ? el.props.visibleWhen : undefined)
+  if (cond && !evaluateGenUiCondition(cond, runtime.resolvedState)) return null
+
+  const nextVisiting = new Set(visiting)
+  nextVisiting.add(elementId)
+
+  const childIds = Array.isArray(el.children) ? el.children : []
+  const childNodes: ReactNode[] = childIds.map((cid) =>
+    renderGenUiElement(cid, elements, catalog, runtime, nextVisiting, depth + 1),
+  )
+
+  const Comp = catalog[el.type]
+  if (!Comp) {
+    return (
+      <UnknownGenUiElement key={elementId} type={el.type}>
+        {childNodes.length > 0 ? childNodes : undefined}
+      </UnknownGenUiElement>
+    )
+  }
+
+  return (
+    <Comp
+      key={elementId}
+      id={elementId}
+      props={el.props ?? {}}
+      childNodes={childNodes}
+      runtime={runtime}
+    >
+      {childNodes.length > 0 ? childNodes : undefined}
+    </Comp>
+  )
+}
+
+/**
+ * 声明式扁平树 Generative UI 卡片（Track A）：
+ * 零 eval、跨模型友好、支持 19 个内置组件 + 零依赖 SVG 图表 + 宿主 `catalog` 扩展槽。
+ */
+export function GenUiCard({
+  result,
+  threadId = '',
+  streaming = false,
+  prompting,
+  initialState: externalInitialState,
+  onStateChange,
+  catalog,
+  onSubmit,
+  onCallTool,
+  onAction,
+  renderHeaderActions,
+  onOpenInPane,
+  renderMermaid,
+  bare = false,
+  zoomable,
+  className,
+}: GenUiCardProps) {
+  const enableZoom = (zoomable ?? !bare) && !streaming
+  const { renderMermaid: ctxRenderMermaid } = useChatUiContext()
+  const resolvedRenderMermaid = renderMermaid ?? ctxRenderMermaid
+  const baseInitialState = useMemo(() => collectInitialGenUiState(result.spec), [result.spec])
+  const mergedInitialState = useMemo(
+    () => (externalInitialState ? { ...baseInitialState, ...externalInitialState } : baseInitialState),
+    [baseInitialState, externalInitialState],
+  )
+  const [state, setState] = useState<GenUiState>(mergedInitialState)
+  const prevResultIdRef = useRef(result.id)
+  const prevBaseInitialStateRef = useRef(baseInitialState)
+  useEffect(() => {
+    if (prevResultIdRef.current !== result.id) {
+      prevResultIdRef.current = result.id
+      prevBaseInitialStateRef.current = baseInitialState
+      setState(mergedInitialState)
+      return
+    }
+    const prevBase = prevBaseInitialStateRef.current
+    const updatedKeys: Array<[string, unknown]> = []
+    for (const [k, v] of Object.entries(baseInitialState)) {
+      if (!Object.is(prevBase[k], v)) {
+        updatedKeys.push([k, externalInitialState?.[k] !== undefined ? externalInitialState[k] : v])
+      }
+    }
+    prevBaseInitialStateRef.current = baseInitialState
+    if (updatedKeys.length > 0) {
+      setState((prev) => {
+        const next = { ...prev }
+        for (const [k, v] of updatedKeys) next[k] = v
+        return next
+      })
+    }
+  }, [result.id, baseInitialState, externalInitialState, mergedInitialState])
+
+  const resolvedState = useMemo(
+    () => evaluateGenUiComputed(result.spec.computed, state),
+    [result.spec.computed, state],
+  )
+  const dirtyRef = useRef(false)
+  const onStateChangeRef = useRef(onStateChange)
+  onStateChangeRef.current = onStateChange
+  useEffect(() => {
+    if (!dirtyRef.current) return
+    dirtyRef.current = false
+    onStateChangeRef.current?.(state, resolvedState)
+  }, [state, resolvedState])
+  const fieldLabels = useMemo(() => collectFieldLabels(result.spec), [result.spec])
+  const submittingRef = useRef(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [submittingButtonId, setSubmittingButtonId] = useState<string | null>(null)
+  const [submittedButtonId, setSubmittedButtonId] = useState<string | null>(null)
+  const submittedTimerRef = useRef<number | null>(null)
+  const callingToolRef = useRef(false)
+  const [callingToolButtonId, setCallingToolButtonId] = useState<string | null>(null)
+  const [submitError, setSubmitError] = useState<string | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (submittedTimerRef.current !== null) {
+        window.clearTimeout(submittedTimerRef.current)
+      }
+    }
+  }, [])
+
+  const mergedCatalog = useMemo<GenUiCatalog>(
+    () => (catalog ? { ...DEFAULT_GEN_UI_CATALOG, ...catalog } : DEFAULT_GEN_UI_CATALOG),
+    [catalog],
+  )
+
+  const setField = useCallback((id: string, value: unknown) => {
+    if (streaming) return
+    dirtyRef.current = true
+    setState((prev) => ({ ...prev, [id]: value }))
+  }, [streaming])
+
+  const resetState = useCallback(() => {
+    if (streaming) return
+    dirtyRef.current = true
+    setState(mergedInitialState)
+    setSubmitError(null)
+  }, [mergedInitialState, streaming])
+
+  const patchState = useCallback((patch: Record<string, unknown>) => {
+    if (streaming) return
+    dirtyRef.current = true
+    setState((prev) => ({ ...prev, ...patch }))
+    setSubmitError(null)
+  }, [streaming])
+
+  const submit = useCallback(
+    (extraPayload?: Record<string, unknown>, buttonLabel?: string, buttonId?: string) => {
+      if (streaming || prompting || submittingRef.current || !onSubmit) return
+      const payload = buildGenUiSubmitPayload(result, threadId, state, fieldLabels, extraPayload, buttonLabel)
+      if (new TextEncoder().encode(JSON.stringify(payload.selections)).length > COMPONENT_UI_MAX_SUBMIT_BYTES) {
+        setSubmitError('提交数据超过 8KiB，请精简选项后重试')
+        return
+      }
+      setSubmitError(null)
+      const activeButtonId = buttonId ?? '__submit__'
+      submittingRef.current = true
+      setSubmitting(true)
+      setSubmittingButtonId(activeButtonId)
+      setSubmittedButtonId(null)
+      if (submittedTimerRef.current !== null) {
+        window.clearTimeout(submittedTimerRef.current)
+        submittedTimerRef.current = null
+      }
+      void Promise.resolve(onSubmit(payload))
+        .then(() => {
+          setSubmittedButtonId(activeButtonId)
+          submittedTimerRef.current = window.setTimeout(() => {
+            submittedTimerRef.current = null
+            setSubmittedButtonId(null)
+          }, 1800)
+        })
+        .catch(() => {
+          setSubmitError('提交失败，请重试')
+        })
+        .finally(() => {
+          submittingRef.current = false
+          setSubmitting(false)
+          setSubmittingButtonId(null)
+        })
+    },
+    [fieldLabels, onSubmit, prompting, result, state, streaming, threadId],
+  )
+
+  const callTool = useCallback<GenUiRuntimeContext['callTool']>(
+    async (req) => {
+      if (streaming || prompting || callingToolRef.current) return { ok: false }
+      const rawArgs = resolveGenUiValueDeep(req.args ?? {}, resolvedState)
+      const args = isPlainRecord(rawArgs) ? rawArgs : {}
+      if (!onCallTool) {
+        if (onAction) {
+          onAction('callTool', {
+            toolName: req.toolName,
+            args,
+            ...(req.resultKey ? { resultKey: req.resultKey } : {}),
+          })
+          return { ok: true, message: '已触发' }
+        }
+        if (onSubmit) {
+          submit({ action: 'callTool', toolName: req.toolName, ...args }, req.buttonLabel, req.buttonId)
+          return { ok: true }
+        }
+        return { ok: false }
+      }
+      callingToolRef.current = true
+      setCallingToolButtonId(req.buttonId)
+      setSubmitError(null)
+      try {
+        const res = await Promise.resolve(
+          onCallTool({
+            toolName: req.toolName,
+            args,
+            buttonId: req.buttonId,
+            ...(req.resultKey ? { resultKey: req.resultKey } : {}),
+            state,
+            result,
+            threadId,
+          }),
+        )
+        if (isPlainRecord(res) && typeof res.error === 'string' && res.error.trim()) {
+          setSubmitError(res.error.trim())
+          return { ok: false }
+        }
+        const patch: Record<string, unknown> = {}
+        const isEnvelope =
+          isPlainRecord(res) &&
+          ('statePatch' in res || 'value' in res || 'message' in res || 'error' in res)
+        if (isPlainRecord(res) && isPlainRecord(res.statePatch)) {
+          Object.assign(patch, res.statePatch)
+        }
+        if (req.resultKey) {
+          if (isPlainRecord(res) && 'value' in res) {
+            patch[req.resultKey] = res.value
+          } else if (res !== undefined && !isEnvelope) {
+            patch[req.resultKey] = res
+          }
+        }
+        if (Object.keys(patch).length > 0) {
+          patchState(patch)
+        }
+        const msg =
+          isPlainRecord(res) && typeof (res as GenUiToolCallResult).message === 'string'
+            ? (res as GenUiToolCallResult).message
+            : '已完成'
+        return { ok: true, message: msg }
+      } catch (err) {
+        setSubmitError(err instanceof Error && err.message ? err.message : '工具调用失败，请重试')
+        return { ok: false }
+      } finally {
+        callingToolRef.current = false
+        setCallingToolButtonId(null)
+      }
+    },
+    [onAction, onCallTool, onSubmit, patchState, prompting, resolvedState, result, state, streaming, submit, threadId],
+  )
+
+  const runtime = useMemo<GenUiRuntimeContext>(
+    () => ({
+      result,
+      state,
+      resolvedState,
+      streaming,
+      disabled: Boolean(streaming) || Boolean(prompting) || submitting || !onSubmit,
+      prompting: Boolean(prompting),
+      submitting,
+      submittingButtonId,
+      submittedButtonId,
+      hasToolCaller: Boolean(onCallTool),
+      callingToolButtonId,
+      setField,
+      resetState,
+      patchState,
+      submit,
+      callTool,
+      triggerAction: onAction,
+      renderMermaid: resolvedRenderMermaid,
+    }),
+    [
+      callTool,
+      callingToolButtonId,
+      onAction,
+      onCallTool,
+      onSubmit,
+      patchState,
+      prompting,
+      resetState,
+      resolvedRenderMermaid,
+      resolvedState,
+      result,
+      setField,
+      state,
+      streaming,
+      submit,
+      submittedButtonId,
+      submitting,
+      submittingButtonId,
+    ],
+  )
+
+  const elementCount = Object.keys(result.spec.elements).length
+
+  const innerContent = (
+    <>
+      {submitError ? (
+        <p role="alert" className="mb-2 text-xs text-destructive">
+          {submitError}
+        </p>
+      ) : null}
+      <GenUiErrorBoundary>
+        {streaming && elementCount === 0 ? (
+          <div className="space-y-2" data-testid="gen-ui-streaming-skeleton">
+            <div className="h-4 w-1/3 animate-pulse rounded bg-muted/50 motion-reduce:animate-none" />
+            <div className="h-10 w-full animate-pulse rounded-lg bg-muted/50 motion-reduce:animate-none" />
+            <BeuiAgentProgress label="正在生成交互视图…" elapsedSeconds={null} />
+          </div>
+        ) : (
+          <div className="min-w-0">
+            {renderGenUiElement(
+              result.spec.root,
+              result.spec.elements,
+              mergedCatalog,
+              runtime,
+              new Set<string>(),
+              0,
+            )}
+            {streaming ? (
+              <div data-testid="gen-ui-streaming-footer" className="pt-2">
+                <BeuiAgentProgress label="正在构建组件…" elapsedSeconds={null} />
+              </div>
+            ) : null}
+          </div>
+        )}
+      </GenUiErrorBoundary>
+    </>
+  )
+
+  const body = enableZoom ? (
+    <ArtifactZoomSurface title={result.title}>{innerContent}</ArtifactZoomSurface>
+  ) : (
+    innerContent
+  )
+
+  if (bare) {
+    return (
+      <div
+        className={cn('@container min-w-0', className)}
+        inert={streaming || undefined}
+        aria-busy={streaming || undefined}
+        data-gen-ui-streaming={streaming ? 'true' : undefined}
+        data-testid="gen-ui-card"
+        data-present-id={result.id}
+      >
+        {body}
+      </div>
+    )
+  }
+
+  return (
+    <div
+      className={cn('@container', resultCardClassName(className))}
+      data-testid="gen-ui-card"
+      data-present-id={result.id}
+      data-gen-ui-streaming={streaming ? 'true' : undefined}
+    >
+      <div className={RESULT_CARD_HEADER}>
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <div className={RESULT_CARD_ICON}>
+              <LayoutGrid className="size-3.5" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <h4 className="truncate text-xs font-semibold tracking-tight text-foreground">{result.title}</h4>
+              <p className={RESULT_CARD_SUMMARY}>
+                {result.summary
+                  ? result.summary
+                  : streaming
+                    ? `正在生成 · 已就绪 ${elementCount} 个组件`
+                    : `交互视图 · ${elementCount} 个组件`}
+              </p>
+            </div>
+          </div>
+          {renderHeaderActions || onOpenInPane ? (
+            <div className="flex shrink-0 items-center gap-1">
+              {renderHeaderActions ? renderHeaderActions({ result, state, resolvedState }) : null}
+              {onOpenInPane ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-6 shrink-0 gap-1 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+                  onClick={() => onOpenInPane(result)}
+                  title="在独立面板打开"
+                >
+                  <PanelRightOpen className="size-3" />
+                  <span>展开面板</span>
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      </div>
+      <div
+        className="min-w-0 space-y-2 p-3"
+        inert={streaming || undefined}
+        aria-busy={streaming || undefined}
+      >
+        {body}
+      </div>
+    </div>
+  )
+}

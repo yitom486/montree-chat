@@ -336,6 +336,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .animate-fade-slide-in,
+  .chat-shimmer-text,
   .bui-anim,
   .bui-anim * {
     animation: none !important;

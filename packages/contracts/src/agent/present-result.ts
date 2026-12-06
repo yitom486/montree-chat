@@ -35,7 +35,11 @@ import {
   type ComponentUiSpec,
 } from './component-ui.js'
 import {
+  applyGenUiPatch,
+  FORBIDDEN_GEN_UI_KEYS,
   normalizeGenUiSpec,
+  sanitizeGenUiRecord,
+  type GenUiPatch,
   type GenUiSpec,
 } from './gen-ui.js'
 import {
@@ -349,8 +353,16 @@ export function parsePresentResult(value: unknown): MontreePresentResult | null 
   return null
 }
 
+export interface PresentGenUiPatchEnvelope {
+  schemaVersion: typeof PRESENT_SCHEMA_VERSION
+  kind: 'gen-ui-patch'
+  targetId: string
+  patch: GenUiPatch
+}
+
 /**
  * 直接从工具参数构造标准 `PresentGenUi` 信封（零宿主快照往返，适用于任意 MCP 服务端）。
+ * 若提供 `targetId`（或 `id`），复用该卡片 ID 以支持整卡原地更新。
  */
 export function buildGenUiPresentResult(
   args: Record<string, unknown>,
@@ -359,6 +371,20 @@ export function buildGenUiPresentResult(
   if (!title) return { ok: false, error: 'title 不能为空且不超过 200 字' }
   const summary = asOptionalText(args.summary, PRESENT_MAX_TEXT_CHARS)
   const submitLabel = asOptionalText(args.submitLabel, PRESENT_MAX_TITLE_CHARS)
+
+  let explicitTargetId: string | undefined
+  const rawTargetId = args.targetId ?? args.id
+  if (rawTargetId !== undefined && rawTargetId !== null) {
+    if (typeof rawTargetId !== 'string') {
+      return { ok: false, error: 'targetId 必须为非空字符串' }
+    }
+    const trimmedTargetId = rawTargetId.trim()
+    if (!trimmedTargetId || trimmedTargetId.length > 160 || FORBIDDEN_GEN_UI_KEYS.has(trimmedTargetId) || /\s/.test(trimmedTargetId)) {
+      return { ok: false, error: 'targetId 非法：需为 1-160 字符且不含空白' }
+    }
+    explicitTargetId = trimmedTargetId
+  }
+
   const specSource = isRecord(args.spec)
     ? args.spec
     : {
@@ -379,7 +405,7 @@ export function buildGenUiPresentResult(
   const result: PresentGenUi = {
     schemaVersion: PRESENT_SCHEMA_VERSION,
     kind: 'gen-ui',
-    id: presentResultId('gen-ui', canonical),
+    id: explicitTargetId ?? presentResultId('gen-ui', canonical),
     title,
     ...(summary !== undefined ? { summary } : {}),
     spec: normalized.value,
@@ -388,6 +414,119 @@ export function buildGenUiPresentResult(
   const sizeErr = presentResultSizeError(result)
   if (sizeErr) return { ok: false, error: sizeErr }
   return { ok: true, value: result }
+}
+
+/** 解析并校验 `gen-ui-patch` 增量补丁信封。 */
+export function parseGenUiPatchEnvelope(value: unknown): PresentGenUiPatchEnvelope | null {
+  const input = typeof value === 'string' ? tryParseJson(value) : value
+  if (!isRecord(input)) return null
+  if (input.schemaVersion !== PRESENT_SCHEMA_VERSION || input.kind !== 'gen-ui-patch') return null
+  const targetId = typeof input.targetId === 'string' ? input.targetId.trim() : ''
+  if (!targetId || targetId.length > 160 || FORBIDDEN_GEN_UI_KEYS.has(targetId) || /\s/.test(targetId)) {
+    return null
+  }
+  const rawPatch = isRecord(input.patch) ? input.patch : input
+  const patch: GenUiPatch = {}
+
+  if (typeof rawPatch.title === 'string' && rawPatch.title.trim()) {
+    patch.title = rawPatch.title.trim().slice(0, PRESENT_MAX_TITLE_CHARS)
+  }
+  if (rawPatch.summary === null) {
+    patch.summary = null
+  } else if (typeof rawPatch.summary === 'string') {
+    patch.summary = rawPatch.summary.trim() ? rawPatch.summary.trim().slice(0, PRESENT_MAX_TEXT_CHARS) : null
+  }
+  if (rawPatch.submitLabel === null) {
+    patch.submitLabel = null
+  } else if (typeof rawPatch.submitLabel === 'string') {
+    patch.submitLabel = rawPatch.submitLabel.trim()
+      ? rawPatch.submitLabel.trim().slice(0, PRESENT_MAX_TITLE_CHARS)
+      : null
+  }
+  if (typeof rawPatch.root === 'string' && rawPatch.root.trim()) {
+    patch.root = rawPatch.root.trim()
+  }
+  const sanitizedState = sanitizeGenUiRecord(rawPatch.state)
+  if (sanitizedState) {
+    patch.state = sanitizedState
+  }
+  if (isRecord(rawPatch.computed) && !Array.isArray(rawPatch.computed)) {
+    const comp: Record<string, string | null> = {}
+    for (const [k, v] of Object.entries(rawPatch.computed)) {
+      const key = k.trim()
+      if (!key || FORBIDDEN_GEN_UI_KEYS.has(key)) continue
+      if (v === null) comp[key] = null
+      else if (typeof v === 'string' && v.trim()) comp[key] = v.trim()
+    }
+    if (Object.keys(comp).length > 0) patch.computed = comp
+  }
+  if (isRecord(rawPatch.upsertElements) && !Array.isArray(rawPatch.upsertElements)) {
+    patch.upsertElements = rawPatch.upsertElements as GenUiPatch['upsertElements']
+  }
+  if (Array.isArray(rawPatch.removeElements)) {
+    const removed = rawPatch.removeElements
+      .filter((id): id is string => typeof id === 'string' && id.trim().length > 0 && !FORBIDDEN_GEN_UI_KEYS.has(id.trim()))
+      .map((id) => id.trim())
+    if (removed.length > 0) patch.removeElements = removed
+  }
+
+  return {
+    schemaVersion: PRESENT_SCHEMA_VERSION,
+    kind: 'gen-ui-patch',
+    targetId,
+    patch,
+  }
+}
+
+/** 将 `GenUiPatch` 应用到已有 `PresentGenUi` 卡片（保留原 `id` 与校验）。 */
+export function applyPresentGenUiPatch(
+  base: PresentGenUi,
+  rawPatch: unknown,
+): { ok: true; value: PresentGenUi } | { ok: false; error: string } {
+  const patchObj =
+    isRecord(rawPatch) && rawPatch.kind === 'gen-ui-patch' && isRecord(rawPatch.patch)
+      ? (rawPatch.patch as GenUiPatch)
+      : isRecord(rawPatch)
+        ? (rawPatch as GenUiPatch)
+        : null
+  if (!patchObj) return { ok: false, error: 'gen-ui-patch 格式无效' }
+
+  const specRes = applyGenUiPatch(base.spec, patchObj)
+  if (!specRes.ok) return { ok: false, error: specRes.error }
+
+  const nextTitle =
+    typeof patchObj.title === 'string' && patchObj.title.trim()
+      ? patchObj.title.trim().slice(0, PRESENT_MAX_TITLE_CHARS)
+      : base.title
+  const nextSummary =
+    patchObj.summary === null
+      ? undefined
+      : typeof patchObj.summary === 'string'
+        ? patchObj.summary.trim()
+          ? patchObj.summary.trim().slice(0, PRESENT_MAX_TEXT_CHARS)
+          : undefined
+        : base.summary
+  const nextSubmitLabel =
+    patchObj.submitLabel === null
+      ? undefined
+      : typeof patchObj.submitLabel === 'string'
+        ? patchObj.submitLabel.trim()
+          ? patchObj.submitLabel.trim().slice(0, PRESENT_MAX_TITLE_CHARS)
+          : undefined
+        : base.submitLabel
+
+  const updated: PresentGenUi = {
+    schemaVersion: PRESENT_SCHEMA_VERSION,
+    kind: 'gen-ui',
+    id: base.id,
+    title: nextTitle,
+    ...(nextSummary !== undefined ? { summary: nextSummary } : {}),
+    spec: specRes.value,
+    ...(nextSubmitLabel !== undefined ? { submitLabel: nextSubmitLabel } : {}),
+  }
+  const sizeErr = presentResultSizeError(updated)
+  if (sizeErr) return { ok: false, error: sizeErr }
+  return { ok: true, value: updated }
 }
 
 function tryParseJson(text: string): unknown {

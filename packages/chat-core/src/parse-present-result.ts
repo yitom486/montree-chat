@@ -1,9 +1,14 @@
-import { parsePresentResult, type MontreePresentResult } from '@yitom/contracts'
+import {
+  parseGenUiPatchEnvelope,
+  parsePresentResult,
+  type MontreePresentResult,
+  type PresentGenUiPatchEnvelope,
+} from '@yitom/contracts'
 import type { ChatMessage } from './chat-message.js'
 
 /** 工具标识可带 MCP 命名空间；文件路径与 schema 文件不是工具调用。 */
 export function isPresentToolTitle(title?: string): boolean {
-  return /(?:^|[.:]|__)(?:montree_present|montree_render_ui|render_ui)$/i.test(title?.trim() ?? '')
+  return /(?:^|[.:]|__)(?:montree_present|montree_render_ui|render_ui|montree_patch_ui|patch_ui)$/i.test(title?.trim() ?? '')
 }
 
 const TRUNCATED_OUTPUT_MARKERS = [
@@ -32,6 +37,21 @@ export function extractPresentJsonEnvelope(raw: string): string | null {
   if (braceIdx < 0) return null
   const candidate = trimmed.slice(braceIdx).trim()
   return parsePresentResult(candidate) ? candidate : null
+}
+
+/**
+ * 从可能带元信息头部的工具返回文本中提取并校验 `gen-ui-patch` 补丁信封。
+ */
+export function extractGenUiPatchEnvelope(raw: string): PresentGenUiPatchEnvelope | null {
+  const trimmed = raw.trim()
+  if (!trimmed || !trimmed.includes('gen-ui-patch')) return null
+  const direct = parseGenUiPatchEnvelope(trimmed)
+  if (direct) return direct
+  const match = /(?:^|\r?\n)\s*\{/.exec(trimmed)
+  if (!match) return null
+  const braceIdx = trimmed.indexOf('{', match.index)
+  if (braceIdx < 0) return null
+  return parseGenUiPatchEnvelope(trimmed.slice(braceIdx).trim())
 }
 
 export function presentRecoveryToolCallIds(messages: ChatMessage[]): string[] {

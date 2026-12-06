@@ -17,11 +17,16 @@
       "@yitom/contracts/types/*": ["./packages/contracts/src/types/*"],
       "@yitom/chat-core": ["./packages/chat-core/src/index.ts"],
       "@yitom/chat-ui": ["./packages/chat-ui/src/index.ts"],
-      "@yitom/chat-ui/lazy": ["./packages/chat-ui/src/ui/chat-markdown.lazy.tsx"],
+      "@yitom/chat-ui/core": ["./packages/chat-ui/src/core.ts"],
+      "@yitom/chat-ui/markdown": ["./packages/chat-ui/src/markdown.ts"],
+      "@yitom/chat-ui/lazy": ["./packages/chat-ui/src/markdown/chat-markdown.lazy.tsx"],
       "@yitom/chat-ui/gen-ui": ["./packages/chat-ui/src/gen-ui.ts"],
+      "@yitom/chat-ui/artifacts": ["./packages/chat-ui/src/artifacts.ts"],
+      "@yitom/chat-ui/mcp-app": ["./packages/chat-ui/src/mcp-app.ts"],
       "@yitom/chat-ui/open-ui": ["./packages/chat-ui/src/open-ui.tsx"],
       "@yitom/chat-session": ["./packages/chat-session/src/index.ts"],
       "@yitom/chat": ["./packages/chat/src/index.ts"],
+      "@yitom/chat/chat-ui/core": ["./packages/chat/src/chat-ui-core.ts"],
       "@yitom/chat/*": ["./packages/chat/src/*.ts"]
     }
   }

@@ -1,10 +1,10 @@
 import { spawnSync } from 'node:child_process'
 import { copyFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { PACKAGE_ORDER } from './packages.js'
 
 // 按依赖拓扑逐包 tsc emit（dist 结构与 src 逐字对应，exports 映射成立）。
-const order = ['contracts', 'chat-core', 'chat-ui', 'chat-session', 'chat']
-for (const name of order) {
+for (const name of PACKAGE_ORDER) {
   console.log(`building ${name}…`)
   const r = spawnSync('bunx', ['tsc', '-b', join(process.cwd(), 'packages', name, 'tsconfig.build.json')], {
     stdio: 'inherit',

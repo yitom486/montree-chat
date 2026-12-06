@@ -1,8 +1,8 @@
 import { Renderer, type Library, type LibraryActionEvent, type ParseResult } from '@openuidev/react-lang'
 import type { ChatMessage } from '@yitom/chat-core'
 import { useState, type ReactNode } from 'react'
-import type { ChatMessageListProps } from './ui/chat-message-list.js'
-import { cn } from './ui/cn.js'
+import type { ChatMessageListProps } from './chat/chat-message-list.js'
+import { cn } from './primitives/cn.js'
 
 export interface ChatOpenUICardProps<L extends Library> {
   library: L

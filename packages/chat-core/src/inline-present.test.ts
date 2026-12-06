@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { planInlinePresent, splitInlinePresent } from './inline-present.js'
+import {
+  hasInlineGenUiFence,
+  mergePresentGenUiMessages,
+  planInlinePresent,
+  splitInlineContent,
+  splitInlinePresent,
+  stripInlineGenUiForCopy,
+} from './inline-present.js'
 import type { ChatMessage } from './chat-message.js'
 
 const fence = (id = 'chart-1') => ['```montree-present', id, '```'].join('\n')
@@ -90,5 +97,109 @@ describe('inline present placement', () => {
     const wrappedAnswer = msg('a-wrapped', 'agent', '汇总如下：')
     const wrappedPlan = plan([user, wrappedTool, wrappedAnswer])
     expect(wrappedPlan.attachedByMessage.get('a-wrapped')?.[0]?.presentResult?.id).toBe('gen-1')
+  })
+})
+
+describe('inline streaming gen-ui content split & copy cleanup', () => {
+  it('splits live unclosed and closed gen-ui fences interleaved with markdown and ignores quoted examples', () => {
+    const live = '前文说明\n\n```gen-ui\n{"id":"root","type":"Text","props":{"content":"流式"}}\n'
+    expect(hasInlineGenUiFence(live)).toBe(true)
+    const liveParts = splitInlineContent(live)
+    expect(liveParts.map((p) => p.kind)).toEqual(['markdown', 'gen-ui-inline'])
+    expect(liveParts[1]).toMatchObject({ closed: false })
+
+    const mixed =
+      '上文\n\n```gen-ui\n{"meta":{"title":"成本卡"}}\n{"id":"root","type":"Text","props":{"content":"hi"}}\n```\n下文\n```montree-present\nchart-1\n```'
+    const mixedParts = splitInlineContent(mixed)
+    expect(mixedParts.map((p) => p.kind)).toEqual([
+      'markdown',
+      'gen-ui-inline',
+      'markdown',
+      'present',
+    ])
+    expect(mixedParts[1]).toMatchObject({ closed: true })
+
+    const quoted = '````md\n```gen-ui\n{"id":"root","type":"Text"}\n```\n````\n> ```gen-ui\n> {}'
+    expect(splitInlineContent(quoted).every((p) => p.kind === 'markdown')).toBe(true)
+  })
+
+  it('strips raw inline gen-ui JSONL to clean summary when copying', () => {
+    const text =
+      '前言\n\n```gen-ui\n{"meta":{"title":"指标看板"}}\n{"id":"root","type":"Text","props":{"content":"1"}}\n```\n\n结语'
+    expect(stripInlineGenUiForCopy(text)).toBe('前言\n\n[交互卡片：指标看板]\n\n结语')
+    expect(stripInlineGenUiForCopy('普通文本无围栏')).toBe('普通文本无围栏')
+  })
+})
+
+describe('in-place PresentGenUi patch & replacement merging', () => {
+  it('applies gen-ui-patch and same-id replacement in-place without duplicating attached cards', () => {
+    const genBase: ChatMessage = {
+      ...msg('t1', 'tool'),
+      toolCallId: 'c1',
+      toolStatus: 'completed',
+      toolContentText: JSON.stringify({
+        schemaVersion: 1,
+        kind: 'gen-ui',
+        id: 'card-fixed',
+        title: '初始卡',
+        spec: {
+          root: 'r',
+          state: { qps: 50 },
+          elements: { r: { type: 'Metric', props: { label: 'QPS', value: '{{qps}}' } } },
+        },
+      }),
+    }
+    const genPatch: ChatMessage = {
+      ...msg('t2', 'tool'),
+      toolCallId: 'c2',
+      toolStatus: 'completed',
+      toolContentText: JSON.stringify({
+        schemaVersion: 1,
+        kind: 'gen-ui-patch',
+        targetId: 'card-fixed',
+        patch: { title: '调优后', state: { qps: 120 } },
+      }),
+    }
+    const genReplace: ChatMessage = {
+      ...msg('t3', 'tool'),
+      toolCallId: 'c3',
+      toolStatus: 'completed',
+      toolContentText: JSON.stringify({
+        schemaVersion: 1,
+        kind: 'gen-ui',
+        id: 'card-fixed',
+        title: '整卡升级',
+        spec: {
+          root: 'r',
+          state: { qps: 200 },
+          elements: { r: { type: 'Metric', props: { label: 'QPS', value: '{{qps}}' } } },
+        },
+      }),
+    }
+
+    const merged = mergePresentGenUiMessages([user, genBase, genPatch, answer])
+    expect([...merged.patchToolIds]).toEqual(['t2'])
+    expect(merged.messages[1]?.presentResult).toMatchObject({ title: '调优后' })
+    expect(genBase.presentResult).toBeUndefined()
+
+    const plannedSameTurn = plan([user, genBase, genPatch, msg('a1', 'agent', '结果如下')])
+    expect(plannedSameTurn.attachedByMessage.get('a1')?.length).toBe(1)
+    expect(plannedSameTurn.attachedByMessage.get('a1')?.[0]?.presentResult).toMatchObject({
+      id: 'card-fixed',
+      title: '调优后',
+    })
+    expect(plannedSameTurn.claimedToolIds.has('t2')).toBe(true)
+
+    const plannedCrossTurn = plan([
+      user,
+      genBase,
+      msg('a1', 'agent', '第一轮'),
+      msg('u2', 'user', '改大点'),
+      genReplace,
+      msg('a2', 'agent', '已改好'),
+    ])
+    expect(plannedCrossTurn.attachedByMessage.get('a1')?.[0]?.presentResult?.title).toBe('整卡升级')
+    expect(plannedCrossTurn.attachedByMessage.get('a2')).toBeUndefined()
+    expect(plannedCrossTurn.claimedToolIds.has('t3')).toBe(true)
   })
 })

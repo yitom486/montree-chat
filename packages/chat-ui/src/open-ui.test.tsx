@@ -6,7 +6,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod/v4'
 import { ChatOpenUICard, createOpenUIAssistantBody } from './open-ui.js'
-import { ChatMessageList } from './ui/chat-message-list.js'
+import { ChatMessageList } from './chat/chat-message-list.js'
 
 const Evidence = defineComponent({
   name: 'Evidence',

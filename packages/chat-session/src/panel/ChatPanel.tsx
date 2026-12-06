@@ -7,10 +7,11 @@ import {
   useChatTimeline,
   type AssistantBodyRenderContext,
   type ChatMarkdownTheme,
+  type ChatPlanStepAction,
   type ChatSlashCommand,
   type GenerativeSubmitPayload,
 } from '@yitom/chat-ui'
-import { timelineRendersInlineApproval, type ChatMessage } from '@yitom/chat-core'
+import { timelineRendersInlineApproval, type AcpPlanEntry, type ChatMessage } from '@yitom/chat-core'
 import type { ChatSessionStore } from '../session/store.js'
 import { useActiveThread, useChatActions, useChatSessionStore } from '../session/use-chat-session.js'
 import { ChatComposer } from './ChatComposer.js'
@@ -54,8 +55,13 @@ export interface ChatPanelProps {
       compactResults?: boolean
     },
   ) => ReactNode
-  /** 计划卡槽（G1）：缺省不渲染。 */
+  /** 计划卡槽（G1）：缺省回退内置 `ChatPlanCard`。 */
   renderPlanCard?: (message: ChatMessage) => ReactNode
+  /** 可选：将非空 `role: 'plan'` 提升为主时间线独立任务卡展示 */
+  promotePlan?: boolean
+  onPlanStepAction?: (action: ChatPlanStepAction, entry: AcpPlanEntry, index: number) => void
+  onPlanSelectTool?: (toolMessage: ChatMessage, entry: AcpPlanEntry) => void
+  onPlanSelectArtifact?: (artifactMessage: ChatMessage, entry: AcpPlanEntry) => void
   /** 宿主可选：替换特定 tool 消息的整张卡片渲染 */
   renderToolOverride?: (message: ChatMessage, ctx: { approvalSlot: ReactNode }) => ReactNode | null
   /** 宿主可选：工具失败时的自定义恢复/引导操作 */
@@ -111,6 +117,10 @@ export function ChatPanel({
   placeholder,
   renderBusinessResult,
   renderPlanCard,
+  promotePlan,
+  onPlanStepAction,
+  onPlanSelectTool,
+  onPlanSelectArtifact,
   renderToolOverride,
   renderToolFailureGuide,
   renderMessageExtras,
@@ -130,6 +140,7 @@ export function ChatPanel({
     pendingToolCallId: state.pendingPermission?.toolCallId ?? null,
     scopeKey: thread?.id ?? 'default',
     isPromotedMessage,
+    promotePlan,
   })
 
   const thinkingValue = state.modelConfig.thinkingLevel ?? thoughtOptions?.[0] ?? ''
@@ -193,6 +204,10 @@ export function ChatPanel({
               onPermissionRespond={actions.respondPermission}
               renderBusinessResult={renderBusinessResult}
               renderPlanCard={renderPlanCard}
+              planContextMessages={messages}
+              onPlanStepAction={onPlanStepAction}
+              onPlanSelectTool={onPlanSelectTool}
+              onPlanSelectArtifact={onPlanSelectArtifact}
               renderToolOverride={renderToolOverride}
               renderToolFailureGuide={renderToolFailureGuide}
               renderMessageExtras={renderMessageExtras}
@@ -211,6 +226,10 @@ export function ChatPanel({
                 onPermissionRespond={actions.respondPermission}
                 renderBusinessResult={renderBusinessResult}
                 renderPlanCard={renderPlanCard}
+                planContextMessages={messages}
+                onPlanStepAction={onPlanStepAction}
+                onPlanSelectTool={onPlanSelectTool}
+                onPlanSelectArtifact={onPlanSelectArtifact}
                 renderToolOverride={renderToolOverride}
                 renderToolFailureGuide={renderToolFailureGuide}
                 renderMessageExtras={renderMessageExtras}

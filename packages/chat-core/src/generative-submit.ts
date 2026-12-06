@@ -1,4 +1,16 @@
 /**
+ * 生成式 UI 提交载荷：供 GenUI、MCP App、React Artifact 等交互卡回传宿主。
+ */
+export interface GenerativeSubmitPayload {
+  resultId: string
+  threadId: string
+  title: string
+  selections: Record<string, string | string[]>
+  displayText: string
+  promptText: string
+}
+
+/**
  * 生成式 UI 提交守卫（G3）：纯函数，可单测。
  * 界面归属线程须与当前活动线程一致，否则拒绝（防切线程串线）。
  * busy 与会话有效性由 sendPrompt 统一处理，此处只判归属。

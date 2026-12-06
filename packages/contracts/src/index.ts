@@ -6,6 +6,7 @@ export * from "./types/acp.js";
 export * from "./constants/acp-agents.js";
 export * from "./agent/present-result.js";
 export * from "./agent/gen-ui.js";
+export * from "./agent/gen-ui-stream.js";
 export * from "./agent/mcp-app.js";
 export * from "./agent/react-artifact-actions.js";
 export * from "./agent/component-ui.js";

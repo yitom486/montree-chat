@@ -420,4 +420,25 @@ describe('groupChatTimeline 回合归属（U1）', () => {
     if (group?.kind !== 'work-log') expect.unreachable('应折叠进工作记录')
     expect(group.messages.map((m) => m.id)).toContain('claimed-diag')
   })
+
+  it('promotePlan=true 将非空 plan 提升为主时间线独立条目，缺省仍归入工作记录', () => {
+    const user = msg({ id: 'u1', role: 'user', text: '规划任务' })
+    const plan = msg({
+      id: 'p1',
+      role: 'plan',
+      text: '执行计划',
+      planEntries: [{ id: 's1', content: '步骤一', status: 'in_progress' }],
+    })
+    const tool1 = tool('t1', 'read_text_file')
+
+    const defaultTimeline = groupChatTimeline([user, plan, tool1], { nowMs: 9000 })
+    expect(defaultTimeline.map((i) => i.kind)).toEqual(['message', 'work-log'])
+
+    const promotedTimeline = groupChatTimeline([user, plan, tool1], {
+      nowMs: 9000,
+      promotePlan: true,
+    })
+    expect(promotedTimeline.map((i) => i.kind)).toEqual(['message', 'message', 'work-log'])
+    expect(promotedTimeline[1]).toMatchObject({ kind: 'message', key: 'msg:p1' })
+  })
 })
