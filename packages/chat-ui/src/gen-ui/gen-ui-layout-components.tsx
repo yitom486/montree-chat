@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
 import { Button } from '../primitives/button.js'
 import { cn } from '../primitives/cn.js'
-import { gapClass, num, rStr, renderInlineFormattedText, str } from './gen-ui-helpers.js'
+import { gapClass, num, rStr, renderGenUiRichText, str } from './gen-ui-helpers.js'
 import type { GenUiComponentProps } from './gen-ui-types.js'
 
 export function StackComp({ props, children }: GenUiComponentProps) {
@@ -162,7 +162,7 @@ export function AccordionComp({ props, childNodes, runtime }: GenUiComponentProp
             </button>
             {open ? (
               <div className="space-y-2 border-t border-border/40 bg-background/40 px-3 py-2.5 text-xs leading-relaxed text-foreground/90">
-                {content ? <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{renderInlineFormattedText(content)}</p> : null}
+                {content ? <div className="space-y-1 break-words [overflow-wrap:anywhere]">{renderGenUiRichText(content)}</div> : null}
                 {child ?? null}
               </div>
             ) : null}
@@ -242,9 +242,9 @@ export function StepperComp({ id: elId, props, childNodes, runtime }: GenUiCompo
           ) : null}
         </div>
         {stepDesc ? (
-          <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-foreground/90 [overflow-wrap:anywhere]">
-            {renderInlineFormattedText(stepDesc)}
-          </p>
+          <div className="space-y-1 break-words text-xs leading-relaxed text-foreground/90 [overflow-wrap:anywhere]">
+            {renderGenUiRichText(stepDesc)}
+          </div>
         ) : null}
         {child ?? null}
       </div>

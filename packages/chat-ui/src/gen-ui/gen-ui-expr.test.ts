@@ -78,4 +78,11 @@ describe('gen-ui-expr safe local evaluator', () => {
     const longScope = evaluateGenUiComputed({ total: longExpr }, {})
     expect(longScope.total).toBe(130)
   })
+
+  it('decodes newline, carriage-return, and tab escapes inside string literals', () => {
+    expect(evaluateGenUiExpr('"line1\\nline2\\tcol"', {})).toBe('line1\nline2\tcol')
+    expect(evaluateGenUiExpr("if(true, 'a\\nb\\rc', 'x')", {})).toBe('a\nb\rc')
+    const scope = evaluateGenUiComputed({ msg: "ok ? '**结论**\\n\\n1. ***Book***' : ''" }, { ok: true })
+    expect(scope.msg).toBe('**结论**\n\n1. ***Book***')
+  })
 })

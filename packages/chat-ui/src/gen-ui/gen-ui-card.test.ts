@@ -1036,6 +1036,75 @@ describe('GenUiCard', () => {
     })
     expect(container.textContent).toContain('90')
   })
+
+  it('renders Markdown formatting, double-escaped newlines, lists, links, and preserves Windows paths / LaTeX in Callout & Text', () => {
+    const calloutContent =
+      '**结论：作为第一本入门书偏难且偏题，建议换“密码学主教材”。**\\n\\n' +
+      '**推荐起步（三选一）：**\\n' +
+      '1. ***The Joy of Cryptography*** (Mike Rosulek，免费开源)：最友好的入门书\\n' +
+      '2. **Katz & Lindell《现代密码学》 ** (*Introduction to Modern Cryptography*)：标准教材\\n' +
+      '3. **Dan Boneh《Cryptography I》** [课程主页](https://example.com/crypto)\\n\\n' +
+      '等价到 `Ch.10` 和 ~~旧笔记~~，路径 C:\\notes 与公式 \\nabla f'
+
+    const card: PresentGenUi = {
+      schemaVersion: 1,
+      kind: 'gen-ui',
+      id: 'g-md-callout-1',
+      title: 'Markdown 兼容测试',
+      spec: {
+        root: 'stack1',
+        state: {},
+        elements: {
+          stack1: { type: 'Stack', props: { gap: 'sm' }, children: ['c1', 't1'] },
+          c1: {
+            type: 'Callout',
+            props: {
+              tone: 'info',
+              title: '**系统入门建议**：`Ch.10`',
+              content: calloutContent,
+            },
+          },
+          t1: {
+            type: 'Text',
+            props: {
+              content: '- 无序项 **加粗 *斜体***\\n- 第二项 `code`',
+            },
+          },
+        },
+      },
+    }
+
+    act(() => {
+      root.render(createElement(GenUiCard, { result: card }))
+    })
+
+    // 字面 `\\n` 应被还原为换行与段落/列表，不应残留在可见文本里
+    expect(container.textContent).not.toContain('**\\n')
+    expect(container.textContent).not.toContain('入门书\\n')
+    expect(container.textContent).not.toContain('**结论')
+    expect(container.textContent).not.toContain('***The Joy')
+    expect(container.textContent).not.toContain('~~旧笔记~~')
+
+    // Windows 路径与 LaTeX `\nabla` 不得被误判为换行
+    expect(container.textContent).toContain('C:\\notes')
+    expect(container.textContent).toContain('\\nabla f')
+
+    // 有序列表、无序列表、粗斜体、加粗、斜体、删除线、链接、行内代码均已渲染为对应语义标签
+    const olItems = Array.from(container.querySelectorAll('ol > li'))
+    expect(olItems).toHaveLength(3)
+    const ulItems = Array.from(container.querySelectorAll('ul > li'))
+    expect(ulItems).toHaveLength(2)
+
+    expect(Array.from(container.querySelectorAll('strong')).some((el) => el.textContent?.includes('系统入门建议'))).toBe(true)
+    expect(Array.from(container.querySelectorAll('strong em, em strong')).some((el) => el.textContent === 'The Joy of Cryptography')).toBe(true)
+    expect(Array.from(container.querySelectorAll('em')).some((el) => el.textContent === 'Introduction to Modern Cryptography')).toBe(true)
+    expect(Array.from(container.querySelectorAll('em')).some((el) => el.textContent === '斜体')).toBe(true)
+    expect(Array.from(container.querySelectorAll('del')).some((el) => el.textContent === '旧笔记')).toBe(true)
+    expect(Array.from(container.querySelectorAll('code')).some((el) => el.textContent === 'Ch.10')).toBe(true)
+    const link = container.querySelector('a[href="https://example.com/crypto"]') as HTMLAnchorElement | null
+    expect(link?.textContent).toBe('课程主页')
+    expect(link?.getAttribute('rel')).toBe('noopener noreferrer')
+  })
 })
 
 describe('buildGenUiSubmitPayload', () => {

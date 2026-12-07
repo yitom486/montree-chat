@@ -16,16 +16,16 @@ import {
 import { cn } from '../primitives/cn.js'
 import { GenUiChart, type GenUiChartSeries } from './gen-ui-chart.js'
 import { resolveGenUiValue } from './gen-ui-expr.js'
-import { num, rNum, rStr, renderInlineFormattedText, str } from './gen-ui-helpers.js'
+import { num, rNum, rStr, renderGenUiRichText, renderInlineFormattedText, str } from './gen-ui-helpers.js'
 import type { GenUiComponentProps } from './gen-ui-types.js'
 
 export function TextComp({ props, runtime }: GenUiComponentProps) {
   const content = rStr(props.content ?? props.text, runtime.resolvedState)
   const variant = str(props.variant, 'body')
   return (
-    <p
+    <div
       className={cn(
-        'break-words [overflow-wrap:anywhere]',
+        'space-y-1 break-words [overflow-wrap:anywhere]',
         variant === 'title' ? 'text-sm font-semibold tracking-tight text-foreground' : null,
         variant === 'subtitle' ? 'text-xs font-medium text-foreground/90' : null,
         variant === 'muted' ? 'text-[11px] leading-relaxed text-muted-foreground' : null,
@@ -33,8 +33,8 @@ export function TextComp({ props, runtime }: GenUiComponentProps) {
         variant === 'body' ? 'text-xs leading-relaxed text-foreground/90' : null,
       )}
     >
-      {renderInlineFormattedText(content)}
-    </p>
+      {renderGenUiRichText(content)}
+    </div>
   )
 }
 
@@ -87,7 +87,7 @@ export function FlipCardComp({ props, runtime }: GenUiComponentProps) {
             <div className="flex items-center justify-between gap-2">
               {tag ? (
                 <span className="rounded-full border border-border/60 bg-background/80 px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
-                  {tag}
+                  {renderInlineFormattedText(tag)}
                 </span>
               ) : (
                 <span className="text-[10px] font-medium text-muted-foreground">
@@ -99,11 +99,11 @@ export function FlipCardComp({ props, runtime }: GenUiComponentProps) {
                 {isBack ? '点击翻回' : '点击翻转'}
               </span>
             </div>
-            <div className="my-2 text-xs leading-relaxed">
-              {renderInlineFormattedText(isBack ? back : front)}
+            <div className="my-2 space-y-1 text-xs leading-relaxed">
+              {renderGenUiRichText(isBack ? back : front)}
             </div>
             {hint && !isBack ? (
-              <p className="text-[10px] text-muted-foreground">{hint}</p>
+              <p className="text-[10px] text-muted-foreground">{renderInlineFormattedText(hint)}</p>
             ) : (
               <span className="text-[10px] text-muted-foreground/70">{isBack ? '已翻转' : ' '}</span>
             )}
@@ -146,10 +146,10 @@ export function KeyValueComp({ props, runtime }: GenUiComponentProps) {
         return (
           <div key={`${label}-${idx}`} className={cn('min-w-0 rounded-lg border px-2.5 py-2', borderCls)}>
             <p className="truncate text-[10px] font-medium text-muted-foreground">{label}</p>
-            <p className="mt-0.5 break-words text-xs font-medium text-foreground [overflow-wrap:anywhere]">
+            <p className="mt-0.5 whitespace-pre-wrap break-words text-xs font-medium text-foreground [overflow-wrap:anywhere]">
               {renderInlineFormattedText(val)}
             </p>
-            {hint ? <p className="mt-0.5 text-[10px] text-muted-foreground/85">{hint}</p> : null}
+            {hint ? <p className="mt-0.5 text-[10px] text-muted-foreground/85">{renderInlineFormattedText(hint)}</p> : null}
           </div>
         )
       })}
@@ -242,8 +242,8 @@ export function CalloutComp({ props, children, runtime }: GenUiComponentProps) {
     <div className={cn('flex items-start gap-2 rounded-lg border px-3 py-2 text-xs', cfg.cls)}>
       <Icon className="mt-0.5 size-3.5 shrink-0" />
       <div className="min-w-0 flex-1 space-y-0.5">
-        {title ? <p className="font-semibold">{title}</p> : null}
-        {content ? <p className="text-[11px] leading-relaxed opacity-90">{content}</p> : null}
+        {title ? <p className="font-semibold">{renderInlineFormattedText(title)}</p> : null}
+        {content ? <div className="space-y-1 text-[11px] leading-relaxed opacity-90">{renderGenUiRichText(content)}</div> : null}
         {children}
       </div>
     </div>
@@ -395,7 +395,7 @@ export function TableComp({ props, runtime }: GenUiComponentProps) {
             <tr key={ri} className="border-b border-border/30 last:border-b-0 hover:bg-muted/25">
               {columns.map((col) => (
                 <td key={col.key} className={cn('px-2.5 py-1.5 text-foreground/85', col.align === 'right' ? 'text-right font-mono' : '')}>
-                  {str(row[col.key], '—')}
+                  {renderInlineFormattedText(str(row[col.key], '—'))}
                 </td>
               ))}
             </tr>
@@ -463,11 +463,11 @@ export function TimelineComp({ props }: GenUiComponentProps) {
           <li key={idx} className="relative space-y-0.5">
             <span className={cn('absolute -left-[21px] top-1 size-2.5 rounded-full border-2', dotCls)} />
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <span className="text-xs font-medium text-foreground">{str(item.title)}</span>
+              <span className="text-xs font-medium text-foreground">{renderInlineFormattedText(str(item.title))}</span>
               {item.time ? <span className="font-mono text-[10px] text-muted-foreground">{str(item.time)}</span> : null}
             </div>
-            {item.subtitle ? <p className="text-[11px] font-medium text-muted-foreground">{str(item.subtitle)}</p> : null}
-            {item.description ? <p className="text-[11px] leading-relaxed text-muted-foreground/90">{str(item.description)}</p> : null}
+            {item.subtitle ? <p className="text-[11px] font-medium text-muted-foreground">{renderInlineFormattedText(str(item.subtitle))}</p> : null}
+            {item.description ? <div className="space-y-1 text-[11px] leading-relaxed text-muted-foreground/90">{renderGenUiRichText(str(item.description))}</div> : null}
           </li>
         )
       })}

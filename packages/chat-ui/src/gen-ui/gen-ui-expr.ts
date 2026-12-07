@@ -53,7 +53,8 @@ function tokenize(expr: string): Token[] {
       while (i < n) {
         const c = expr[i]!
         if (c === '\\' && i + 1 < n) {
-          out += expr[i + 1]!
+          const esc = expr[i + 1]!
+          out += esc === 'n' ? '\n' : esc === 'r' ? '\r' : esc === 't' ? '\t' : esc
           i += 2
           continue
         }
