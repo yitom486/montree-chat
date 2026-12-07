@@ -29,6 +29,14 @@ import {
   SliderComp,
   SwitchComp,
 } from './gen-ui-input-components.js'
+import {
+  CompareComp,
+  MathComp,
+  MatrixComp,
+  QuizComp,
+  SegmentedComp,
+  TreeComp,
+} from './gen-ui-rich-components.js'
 import type { GenUiCatalog } from './gen-ui-types.js'
 
 export const DEFAULT_GEN_UI_CATALOG: GenUiCatalog = {
@@ -46,15 +54,21 @@ export const DEFAULT_GEN_UI_CATALOG: GenUiCatalog = {
   Metric: MetricComp,
   KeyValue: KeyValueComp,
   FlipCard: FlipCardComp,
+  Math: MathComp,
+  Compare: CompareComp,
+  Matrix: MatrixComp,
   Table: TableComp,
   Chart: ChartComp,
   Diagram: DiagramComp,
   Timeline: TimelineComp,
+  Tree: TreeComp,
   CodeBlock: CodeBlockComp,
   Select: SelectComp,
+  Segmented: SegmentedComp,
   Switch: SwitchComp,
   Slider: SliderComp,
   Input: InputComp,
   Checklist: ChecklistComp,
+  Quiz: QuizComp,
   Button: ButtonComp,
 }

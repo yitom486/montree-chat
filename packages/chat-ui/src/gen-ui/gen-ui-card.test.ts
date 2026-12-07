@@ -1105,6 +1105,201 @@ describe('GenUiCard', () => {
     expect(link?.textContent).toBe('课程主页')
     expect(link?.getAttribute('rel')).toBe('noopener noreferrer')
   })
+
+  it('renders all 9 expanded mainstream SVG chart types cleanly', () => {
+    const chartCases: Array<{ type: string; props: Record<string, unknown> }> = [
+      { type: 'stackedBar', props: { chartType: 'stackedBar', title: '堆叠柱图', xKey: 'q', data: [{ q: 'Q1', a: 10, b: 20 }, { q: 'Q2', a: 15, b: 25 }], series: [{ key: 'a', label: 'A' }, { key: 'b', label: 'B' }] } },
+      { type: 'horizontalBar', props: { chartType: 'horizontalBar', title: '条形排名', xKey: 'name', data: [{ name: '项目甲', score: 92 }, { name: '项目乙', score: 78 }], series: [{ key: 'score', label: '得分' }] } },
+      { type: 'radar', props: { chartType: 'radar', title: '能力雷达', xKey: 'dim', max: 100, data: [{ dim: '速度', a: 80 }, { dim: '稳定', a: 90 }, { dim: '成本', a: 70 }], series: [{ key: 'a', label: '方案A' }] } },
+      { type: 'scatter', props: { chartType: 'scatter', title: '散点分布', xKey: 'x', yKey: 'y', sizeKey: 's', data: [{ name: 'P1', x: 10, y: 20, s: 5 }, { name: 'P2', x: 30, y: 45, s: 12 }] } },
+      { type: 'heatmap', props: { chartType: 'heatmap', title: '热力矩阵', xKey: 'day', data: [{ day: '周一', morning: 12, night: 42 }, { day: '周二', morning: 30, night: 18 }], series: [{ key: 'morning', label: '早' }, { key: 'night', label: '晚' }] } },
+      { type: 'funnel', props: { chartType: 'funnel', title: '转化漏斗', xKey: 'stage', data: [{ stage: '访问', n: 1000 }, { stage: '试用', n: 320 }, { stage: '留存', n: 110 }], series: [{ key: 'n', label: '人数' }] } },
+      { type: 'gauge', props: { chartType: 'gauge', title: '健康度', value: '{{health}}', min: 0, max: 100, unit: '%', threshold: 85, data: [] } },
+      { type: 'waterfall', props: { chartType: 'waterfall', title: '耗时拆解', xKey: 'step', data: [{ step: '基线', ms: 100 }, { step: '缓存', ms: -35 }, { step: '总计', ms: 65, isTotal: true }], series: [{ key: 'ms', label: 'ms' }] } },
+      { type: 'treemap', props: { chartType: 'treemap', title: '模块占比', xKey: 'mod', data: [{ mod: '核心', kb: 120 }, { mod: '渲染', kb: 80 }, { mod: '工具', kb: 40 }], series: [{ key: 'kb', label: 'KB' }] } },
+    ]
+    const elements: Record<string, { type: string; props?: Record<string, unknown>; children?: string[] }> = {
+      root: { type: 'Stack', children: chartCases.map((_, idx) => `c${idx}`) },
+    }
+    chartCases.forEach((c, idx) => {
+      elements[`c${idx}`] = { type: 'Chart', props: c.props }
+    })
+    const res: PresentGenUi = {
+      schemaVersion: 1,
+      kind: 'gen-ui',
+      id: 'g-charts-all',
+      title: '全量图表',
+      spec: { root: 'root', state: { health: 91 }, elements },
+    }
+    act(() => {
+      root.render(createElement(GenUiCard, { result: res }))
+    })
+    for (const c of chartCases) {
+      expect(container.querySelector(`[data-chart-type="${c.type}"]`)).not.toBeNull()
+    }
+    expect(container.textContent).toContain('91%')
+    expect(container.textContent).toContain('模块占比')
+  })
+
+  it('renders Math, Compare, Matrix, Tree, Segmented, and Quiz with 0ms client reactivity and grading', () => {
+    const onStateChange = vi.fn()
+    const res: PresentGenUi = {
+      schemaVersion: 1,
+      kind: 'gen-ui',
+      id: 'g-rich-6',
+      title: '学习互动套件',
+      spec: {
+        root: 'root',
+        state: { n: 4, view: 'summary' },
+        computed: { sq: 'n * n' },
+        elements: {
+          root: { type: 'Stack', children: ['seg', 'math', 'cmp', 'mat', 'tree', 'quiz'] },
+          seg: {
+            type: 'Segmented',
+            props: { id: 'view', label: '视角', options: [{ value: 'summary', label: '速览' }, { value: 'deep', label: '深入' }] },
+          },
+          math: {
+            type: 'Math',
+            props: { content: 'f({{n}}) = {{sq}}', label: '实时公式', caption: '随参数重算' },
+          },
+          cmp: {
+            type: 'Compare',
+            props: {
+              leftLabel: '旧方案',
+              rightLabel: '新方案',
+              items: [{ aspect: '延迟', left: '120ms', right: '18ms', highlight: 'right' }],
+            },
+          },
+          mat: {
+            type: 'Matrix',
+            props: {
+              xAxis: '紧急度',
+              yAxis: '重要度',
+              quadrants: [
+                { title: '立即执行', items: ['修根因'] },
+                { title: '计划推进', items: ['架构演进'] },
+              ],
+            },
+          },
+          tree: {
+            type: 'Tree',
+            props: {
+              id: 'selectedNode',
+              items: [
+                {
+                  id: 'root-node',
+                  label: '核心概念',
+                  children: [{ id: 'leaf-1', label: '子节点甲' }],
+                },
+              ],
+            },
+          },
+          quiz: {
+            type: 'Quiz',
+            props: {
+              id: 'quizResult',
+              title: '随堂小测',
+              questions: [
+                {
+                  id: 'q1',
+                  prompt: '2 的平方是？',
+                  options: [{ value: '3', label: '3' }, { value: '4', label: '4' }],
+                  answer: '4',
+                  explanation: '2 × 2 = 4',
+                },
+                {
+                  id: 'q2',
+                  type: 'cloze',
+                  prompt: 'HTTP 成功状态码是？',
+                  answer: '200',
+                  explanation: '200 OK',
+                },
+              ],
+            },
+          },
+        },
+      },
+    }
+
+    act(() => {
+      root.render(createElement(GenUiCard, { result: res, onStateChange }))
+    })
+
+    // Math rendered with KaTeX + interpolated value
+    const mathEl = container.querySelector('[data-testid="gen-ui-math"]')
+    expect(mathEl?.querySelector('.katex')).not.toBeNull()
+    expect(mathEl?.textContent).toContain('16')
+    // Compare & Matrix rendered
+    expect(container.querySelector('[data-testid="gen-ui-compare"]')?.textContent).toContain('18ms')
+    expect(container.querySelector('[data-testid="gen-ui-matrix"]')?.textContent).toContain('立即执行')
+
+    // Segmented switches state
+    const segButtons = container.querySelectorAll<HTMLButtonElement>('[data-testid="gen-ui-segmented"] [role="radio"]')
+    expect(segButtons).toHaveLength(2)
+    act(() => {
+      segButtons[1]?.click()
+    })
+    expect(onStateChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ view: 'deep' }),
+      expect.anything(),
+    )
+
+    // Tree node click updates state
+    const leafBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-testid="gen-ui-tree"] button')).find(
+      (b) => b.textContent?.includes('子节点甲'),
+    )
+    expect(leafBtn).toBeDefined()
+    act(() => {
+      leafBtn?.click()
+    })
+    expect(onStateChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ selectedNode: 'leaf-1' }),
+      expect.anything(),
+    )
+
+    // Quiz instant grading (1 choice + 1 cloze)
+    const quizEl = container.querySelector('[data-testid="gen-ui-quiz"]')!
+    const opt4 = Array.from(quizEl.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === '4')
+    const clozeInput = quizEl.querySelector<HTMLInputElement>('input[type="text"]')!
+    act(() => {
+      opt4?.click()
+    })
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
+      setter?.call(clozeInput, '200')
+      clozeInput.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    const checkBtn = Array.from(quizEl.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent?.includes('检查答案'))
+    act(() => {
+      checkBtn?.click()
+    })
+    expect(container.querySelector('[data-testid="gen-ui-quiz-score"]')?.textContent).toContain('2 / 2')
+    expect(quizEl.textContent).toContain('2 × 2 = 4')
+  })
+
+  it('merges host genUiCatalog from ChatUiProvider into GenUiCard automatically', () => {
+    const HostBadge = ({ props }: { props: Record<string, unknown> }) =>
+      createElement('div', { 'data-testid': 'host-custom-comp' }, `HOST:${String(props.excerpt ?? '')}`)
+    const res: PresentGenUi = {
+      schemaVersion: 1,
+      kind: 'gen-ui',
+      id: 'g-host-cat',
+      title: '宿主扩展卡',
+      spec: {
+        root: 'r',
+        elements: { r: { type: 'Evidence', props: { excerpt: '关键摘录' } } },
+      },
+    }
+    act(() => {
+      root.render(
+        createElement(ChatUiProvider, {
+          value: { genUiCatalog: { Evidence: HostBadge } },
+          children: createElement(GenUiCard, { result: res }),
+        }),
+      )
+    })
+    expect(container.querySelector('[data-testid="host-custom-comp"]')?.textContent).toBe('HOST:关键摘录')
+  })
 })
 
 describe('buildGenUiSubmitPayload', () => {

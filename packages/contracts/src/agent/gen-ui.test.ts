@@ -190,12 +190,54 @@ describe('gen-ui contract & tolerant validation', () => {
     ])
     expect(toolDesc).toContain('ReaderHighlight({ quote, chapter })')
     expect(toolDesc).toContain('Text({ content, customTone? })')
-    expect(toolDesc).toContain('可用组件目录（共 26 种）')
+    expect(toolDesc).toContain('可用组件目录（共 32 种）')
     expect(toolDesc).not.toContain('请围绕当前问题自由设计')
 
     const inlinePrompt = buildGenUiInlinePrompt()
     expect(inlinePrompt).toContain('```gen-ui')
-    expect(inlinePrompt).toContain('可用组件目录（共 25 种）')
+    expect(inlinePrompt).toContain('可用组件目录（共 31 种）')
+  })
+
+  it('normalizes Math, Segmented, Tree, and Quiz aliases and lists 31 builtins + 14 chart types', () => {
+    const res = normalizeGenUiSpec({
+      root: 'root',
+      elements: {
+        root: { type: 'Stack', children: ['f1', 'seg', 'tr', 'qz'] },
+        f1: { type: 'Math', props: { latex: 'E = mc^2', block: true } },
+        seg: { type: 'Segmented', props: { id: 'mode', options: ['快览', '精读'] } },
+        tr: { type: 'Tree', props: { nodes: [{ id: 'n1', label: '根节点' }] } },
+        qz: {
+          type: 'Quiz',
+          props: {
+            items: [{ question: '1+1=?', options: ['1', '2'], answer: 1 }],
+          },
+        },
+      },
+    })
+    expect(res.ok).toBe(true)
+    if (!res.ok) return
+    expect(res.value.elements.f1?.props?.content).toBe('E = mc^2')
+    expect(res.value.elements.f1?.props?.display).toBe(true)
+    expect(res.value.elements.seg?.props?.options).toEqual([
+      { value: '快览', label: '快览' },
+      { value: '精读', label: '精读' },
+    ])
+    expect(res.value.elements.tr?.props?.items).toEqual([{ id: 'n1', label: '根节点' }])
+    const q0 = (res.value.elements.qz?.props?.questions as Array<Record<string, unknown>>)?.[0]
+    expect(q0?.prompt).toBe('1+1=?')
+    expect(q0?.options).toEqual([
+      { value: '1', label: '1' },
+      { value: '2', label: '2' },
+    ])
+
+    const desc = buildGenUiToolDescription()
+    expect(desc).toContain('共 31 种')
+    for (const chartType of ['stackedBar', 'horizontalBar', 'radar', 'scatter', 'heatmap', 'funnel', 'gauge', 'waterfall', 'treemap']) {
+      expect(desc).toContain(chartType)
+    }
+    for (const comp of ['Math', 'Compare', 'Matrix', 'Tree', 'Segmented', 'Quiz']) {
+      expect(desc).toContain(comp)
+    }
   })
 
   it('applies incremental GenUiPatch and preserves stable targetId', () => {

@@ -431,6 +431,9 @@ export function ChartComp({ props, runtime }: GenUiComponentProps) {
   const thresholdNum = num(rawThreshold, Number.NaN)
   const threshold = Number.isFinite(thresholdNum) ? thresholdNum : undefined
   const thresholdLabel = rStr(props.thresholdLabel, scope) || undefined
+  const valueNum = num(resolveGenUiValue(props.value, scope), Number.NaN)
+  const minNum = num(resolveGenUiValue(props.min, scope), Number.NaN)
+  const maxNum = num(resolveGenUiValue(props.max, scope), Number.NaN)
 
   return (
     <GenUiChart
@@ -438,7 +441,13 @@ export function ChartComp({ props, runtime }: GenUiComponentProps) {
       title={rStr(props.title, scope) || undefined}
       data={data}
       xKey={str(props.xKey) || undefined}
+      yKey={str(props.yKey) || undefined}
+      sizeKey={str(props.sizeKey) || undefined}
       series={series}
+      value={Number.isFinite(valueNum) ? valueNum : undefined}
+      min={Number.isFinite(minNum) ? minNum : undefined}
+      max={Number.isFinite(maxNum) ? maxNum : undefined}
+      unit={rStr(props.unit, scope) || undefined}
       threshold={threshold}
       thresholdLabel={thresholdLabel}
       height={typeof props.height === 'number' ? props.height : undefined}

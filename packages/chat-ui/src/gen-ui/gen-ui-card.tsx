@@ -213,7 +213,7 @@ export function GenUiCard({
   className,
 }: GenUiCardProps) {
   const enableZoom = (zoomable ?? !bare) && !streaming
-  const { renderMermaid: ctxRenderMermaid, cardHostBridge } = useChatUiContext()
+  const { renderMermaid: ctxRenderMermaid, cardHostBridge, genUiCatalog: ctxGenUiCatalog } = useChatUiContext()
   const resolvedRenderMermaid = renderMermaid ?? ctxRenderMermaid
   const resolvedExternalInitialState = useMemo(
     () => externalInitialState ?? cardHostBridge?.getInitialCardState?.(result.id),
@@ -334,10 +334,10 @@ export function GenUiCard({
     }
   }, [])
 
-  const mergedCatalog = useMemo<GenUiCatalog>(
-    () => (catalog ? { ...DEFAULT_GEN_UI_CATALOG, ...catalog } : DEFAULT_GEN_UI_CATALOG),
-    [catalog],
-  )
+  const mergedCatalog = useMemo<GenUiCatalog>(() => {
+    if (!ctxGenUiCatalog && !catalog) return DEFAULT_GEN_UI_CATALOG
+    return { ...DEFAULT_GEN_UI_CATALOG, ...(ctxGenUiCatalog ?? {}), ...(catalog ?? {}) }
+  }, [ctxGenUiCatalog, catalog])
 
   const setField = useCallback((id: string, value: unknown) => {
     if (streaming) return

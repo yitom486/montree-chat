@@ -2,6 +2,13 @@
 
 记录 montree-chat 各包（`@yitom/*`，五包锁步发布）的主要变更。
 
+## [0.3.3] - 2026-12-07
+
+- **GenUI 扩展至 31 种内置组件与 14 种主流零依赖 SVG 图表**：
+  - `@yitom/contracts`：`GEN_UI_BUILTIN_TYPES` 新增 6 种高复用原语（`Math`、`Compare`、`Matrix`、`Tree`、`Segmented`、`Quiz`）并导出 `GEN_UI_CHART_TYPES`（14 种图表）；补齐 `Math`/`Segmented`/`Tree`/`Quiz` 高频属性别名归一化与 `GEN_UI_BUILTIN_CATALOG_META` 描述。
+  - `@yitom/chat-ui`：`GenUiChart` 拆分 `gen-ui-chart-extra.tsx` 补齐 9 种主流零依赖 SVG 图表（`stackedBar`、`horizontalBar`、`radar`、`scatter`、`heatmap`、`funnel`、`gauge`、`waterfall`、`treemap`），支持 `{{expr}}` 动态数值与悬停读数；新增 `gen-ui-rich-components.tsx` 实现 KaTeX 动态公式 `Math`（`trust: false` 安全渲染）、左右/多列对照 `Compare`、四象限/二维决策 `Matrix`、可折叠选中写态 `Tree`、分段切换 `Segmented` 与 0ms 端侧即时判分/解析 `Quiz`（单选/多选/填空）；`GenUiCard` 同步合入 `ChatUiProvider.genUiCatalog`，使宿主扩展组件同时覆盖工具卡与内联流式卡。
+  - 五个 SDK 包锁步发布为 `0.3.3`。
+
 ## [0.3.0] - 2026-12-06
 
 - **GenUI 宽容归一化与 Catalog 驱动声明式契约**：

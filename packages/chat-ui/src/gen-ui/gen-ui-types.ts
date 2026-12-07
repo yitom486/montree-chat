@@ -108,6 +108,17 @@ export function collectInitialGenUiState(spec: GenUiSpec): GenUiState {
       } else {
         next[id] = typeof p.defaultValue === 'string' ? p.defaultValue : ''
       }
+    } else if (el.type === 'Segmented') {
+      if (typeof p.defaultValue === 'string') {
+        next[id] = p.defaultValue
+      } else if (Array.isArray(p.options) && p.options.length > 0) {
+        const first = p.options[0]
+        next[id] = typeof first === 'string'
+          ? first
+          : first && typeof first === 'object' && typeof (first as Record<string, unknown>).value === 'string'
+            ? String((first as Record<string, unknown>).value)
+            : ''
+      }
     } else if (el.type === 'Slider') {
       const min = typeof p.min === 'number' && Number.isFinite(p.min) ? p.min : 0
       const def = typeof p.defaultValue === 'number' && Number.isFinite(p.defaultValue) ? p.defaultValue : min

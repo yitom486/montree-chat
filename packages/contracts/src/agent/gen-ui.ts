@@ -32,23 +32,48 @@ export const GEN_UI_BUILTIN_TYPES = [
   'Metric',
   'KeyValue',
   'FlipCard',
+  'Math',
+  'Compare',
+  'Matrix',
   'Table',
   'Chart',
   'Diagram',
   'Timeline',
+  'Tree',
   'CodeBlock',
   'Select',
+  'Segmented',
   'Switch',
   'Slider',
   'Input',
   'Checklist',
+  'Quiz',
   'Button',
 ] as const
+
+export const GEN_UI_CHART_TYPES = [
+  'bar',
+  'stackedBar',
+  'horizontalBar',
+  'line',
+  'area',
+  'pie',
+  'donut',
+  'radar',
+  'scatter',
+  'heatmap',
+  'funnel',
+  'gauge',
+  'waterfall',
+  'treemap',
+] as const
+
+export type GenUiChartType = (typeof GEN_UI_CHART_TYPES)[number]
 
 export type GenUiBuiltinType = (typeof GEN_UI_BUILTIN_TYPES)[number]
 
 export interface GenUiElement {
-  /** 组件类型名（内置 25 种或宿主 catalog 注册的自定义类型；未知类型渲染降级提示） */
+  /** 组件类型名（内置 31 种或宿主 catalog 注册的自定义类型；未知类型渲染降级提示） */
   type: string
   /** 纯 JSON 属性（函数/符号/原型污染键会在归一化时剥离） */
   props?: Record<string, unknown>
@@ -221,11 +246,44 @@ export function normalizeGenUiElementProps(
     if (next.delta === undefined && typeof next.change === 'string') {
       next.delta = next.change
     }
-  } else if (type === 'Select') {
+  } else if (type === 'Select' || type === 'Segmented') {
     if (Array.isArray(next.options)) {
       next.options = next.options.map((opt) =>
         typeof opt === 'string' ? { value: opt, label: opt } : opt,
       )
+    }
+  } else if (type === 'Math') {
+    if (next.content === undefined) {
+      if (typeof next.latex === 'string') next.content = next.latex
+      else if (typeof next.tex === 'string') next.content = next.tex
+      else if (typeof next.formula === 'string') next.content = next.formula
+      else if (typeof next.expression === 'string') next.content = next.expression
+    }
+    if (next.display === undefined && typeof next.block === 'boolean') {
+      next.display = next.block
+    }
+  } else if (type === 'Tree') {
+    if (next.items === undefined && Array.isArray(next.nodes)) {
+      next.items = next.nodes
+    }
+  } else if (type === 'Quiz') {
+    if (next.questions === undefined && Array.isArray(next.items)) {
+      next.questions = next.items
+    }
+    if (Array.isArray(next.questions)) {
+      next.questions = next.questions.map((q) => {
+        if (!isPlainGenUiObject(q)) return q
+        const normalized: Record<string, unknown> = { ...q }
+        if (normalized.prompt === undefined && typeof normalized.question === 'string') {
+          normalized.prompt = normalized.question
+        }
+        if (Array.isArray(normalized.options)) {
+          normalized.options = normalized.options.map((opt) =>
+            typeof opt === 'string' ? { value: opt, label: opt } : opt,
+          )
+        }
+        return normalized
+      })
     }
   } else if (type === 'Tabs') {
     if (Array.isArray(next.tabs)) {
@@ -687,18 +745,24 @@ export const GEN_UI_BUILTIN_CATALOG_META: readonly GenUiCatalogComponentMeta[] =
   { type: 'Metric', category: 'display', signature: 'Metric({ label, value, valueFrom?, delta?, trend?: "up"|"down"|"neutral", hint? })' },
   { type: 'KeyValue', category: 'display', signature: 'KeyValue({ items: [{ key, label?, value, hint?, tone? }], columns?: 1|2|3 })' },
   { type: 'FlipCard', category: 'display', signature: 'FlipCard({ cards?: [{ id?, front, back, tag?, hint? }], front?, back?, tag?, hint?, columns?: 1|2|3 })' },
+  { type: 'Math', category: 'display', signature: 'Math({ content, display?: boolean, label?, caption? })', summary: 'KaTeX 公式，支持 {{expr}} 动态参数联动' },
+  { type: 'Compare', category: 'display', signature: 'Compare({ leftLabel?, rightLabel?, columns?: [{ title, badge?, tone?, summary?, points }], items?: [{ aspect, left, right, highlight?, note? }] })', summary: '左右方案/前后异同对照' },
+  { type: 'Matrix', category: 'display', signature: 'Matrix({ xAxis?, yAxis?, quadrants?: [{ title, subtitle?, tone?, items }], rows?, columns?, cells? })', summary: '2×2 四象限或二维决策矩阵' },
   // data
   { type: 'Table', category: 'data', signature: 'Table({ columns: [{ key, label, align?: "left"|"right" }], rows, sortable?: boolean })' },
-  { type: 'Chart', category: 'data', signature: 'Chart({ chartType: "bar"|"line"|"area"|"pie"|"donut", title?, data, xKey?, series, threshold?, thresholdKey?, thresholdLabel?, height? })' },
+  { type: 'Chart', category: 'data', signature: 'Chart({ chartType: "bar"|"stackedBar"|"horizontalBar"|"line"|"area"|"pie"|"donut"|"radar"|"scatter"|"heatmap"|"funnel"|"gauge"|"waterfall"|"treemap", title?, data, xKey?, yKey?, sizeKey?, value?, min?, max?, unit?, series?, threshold?, thresholdKey?, thresholdLabel?, height? })' },
   { type: 'Diagram', category: 'data', signature: 'Diagram({ code, title?, caption? })', summary: '原生 Mermaid 图解' },
   { type: 'Timeline', category: 'data', signature: 'Timeline({ items: [{ title, time?, subtitle?, description?, status?: "done"|"active"|"pending" }] })' },
+  { type: 'Tree', category: 'data', signature: 'Tree({ id?, items: [{ id?, label, badge?, detail?, tone?, defaultOpen?, children? }] })', summary: '可折叠层级概念/目录树，点击节点可选中写入 state' },
   { type: 'CodeBlock', category: 'data', signature: 'CodeBlock({ code, language?, title? })' },
   // input
   { type: 'Select', category: 'input', signature: 'Select({ id, label?, options: [{ value, label, description? }], multi?: boolean, defaultValue? })' },
+  { type: 'Segmented', category: 'input', signature: 'Segmented({ id, label?, options: [{ value, label, badge? }], defaultValue? })', summary: '2–6 项横向分段切换器' },
   { type: 'Switch', category: 'input', signature: 'Switch({ id, label, description?, defaultValue?: boolean })' },
   { type: 'Slider', category: 'input', signature: 'Slider({ id, label?, min, max, step?, defaultValue?, unit? })' },
   { type: 'Input', category: 'input', signature: 'Input({ id, label?, placeholder?, defaultValue?, multiline?: boolean })' },
   { type: 'Checklist', category: 'input', signature: 'Checklist({ id, label?, strikethrough?: boolean, items: [{ id, label, checked?, note? }] })' },
+  { type: 'Quiz', category: 'input', signature: 'Quiz({ id?, title?, questions: [{ id?, type?: "single"|"multi"|"cloze", prompt, options?, answer, explanation?, hint?, placeholder? }], allowRetry?: boolean })', summary: '端侧 0ms 即时判分与解析练习卡' },
   { type: 'Button', category: 'input', signature: 'Button({ label, action?: "submit"|"copy"|"reset"|"setState"|"callTool", payload?, toolName?, toolArgs?, resultKey?, variant?: "primary"|"secondary"|"outline"|"ghost" })' },
 ]
 

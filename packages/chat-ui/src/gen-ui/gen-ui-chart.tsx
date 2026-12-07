@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { cn } from '../primitives/cn.js'
+import { GenUiExtraChart } from './gen-ui-chart-extra.js'
 
 export interface GenUiChartSeries {
   key: string
@@ -12,7 +13,13 @@ export interface GenUiChartProps {
   title?: string
   data: Array<Record<string, unknown>>
   xKey?: string
+  yKey?: string
+  sizeKey?: string
   series?: GenUiChartSeries[]
+  value?: number
+  min?: number
+  max?: number
+  unit?: string
   threshold?: number
   thresholdLabel?: string
   height?: number
@@ -86,8 +93,20 @@ function describeArc(cx: number, cy: number, rOuter: number, rInner: number, sta
   ].join(' ')
 }
 
+const EXTRA_CHART_KINDS = new Set([
+  'stackedbar',
+  'horizontalbar',
+  'radar',
+  'scatter',
+  'heatmap',
+  'funnel',
+  'gauge',
+  'waterfall',
+  'treemap',
+])
+
 /**
- * 零外部重依赖、原生主题变量驱动的交互式 SVG 图表（支持 bar / line / area / pie / donut）。
+ * 零外部重依赖、原生主题变量驱动的交互式 SVG 图表（支持 14 种主流图表）。
  * 同步渲染、无 ResizeObserver 零高陷阱，适配全部浅色/深色主题。
  */
 export function GenUiChart({
@@ -95,16 +114,52 @@ export function GenUiChart({
   title,
   data,
   xKey: xKeyProp,
+  yKey,
+  sizeKey,
   series: seriesProp,
+  value,
+  min,
+  max,
+  unit,
   threshold,
   thresholdLabel,
   height: heightProp,
   className,
 }: GenUiChartProps) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null)
-  const kind = (chartType || 'bar').toLowerCase()
+  const kind = (chartType || 'bar').toLowerCase().replace(/[\s_-]/g, '')
   const safeData = useMemo(() => (Array.isArray(data) ? data.slice(0, 40) : []), [data])
   const { xKey, series } = useMemo(() => inferKeys(safeData, xKeyProp, seriesProp), [safeData, xKeyProp, seriesProp])
+
+  const height = Math.min(360, Math.max(150, typeof heightProp === 'number' && Number.isFinite(heightProp) ? heightProp : 210))
+
+  const hasGaugeDirectValue = kind === 'gauge' && typeof value === 'number' && Number.isFinite(value)
+  const canRenderExtra = EXTRA_CHART_KINDS.has(kind) && (hasGaugeDirectValue || (safeData.length > 0 && (series.length > 0 || kind === 'scatter')))
+
+  if (canRenderExtra) {
+    return (
+      <GenUiExtraChart
+        kind={kind}
+        title={title}
+        data={safeData}
+        xKey={xKey}
+        yKey={yKey}
+        sizeKey={sizeKey}
+        series={series}
+        value={value}
+        min={min}
+        max={max}
+        unit={unit}
+        threshold={threshold}
+        thresholdLabel={thresholdLabel}
+        height={height}
+        palette={DEFAULT_PALETTE}
+        formatNum={formatNum}
+        asNumber={asNumber}
+        className={className}
+      />
+    )
+  }
 
   if (safeData.length === 0 || series.length === 0) {
     return (
@@ -114,8 +169,6 @@ export function GenUiChart({
       </div>
     )
   }
-
-  const height = Math.min(360, Math.max(150, typeof heightProp === 'number' && Number.isFinite(heightProp) ? heightProp : 210))
 
   // ── Pie / Donut ──
   if (kind === 'pie' || kind === 'donut') {
