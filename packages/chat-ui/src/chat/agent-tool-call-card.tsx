@@ -163,7 +163,7 @@ export function AgentToolCallCard({ message, suppressBusinessResult, bare, detai
         </ul>
       ) : null}
       {diffs.length > 0 ? <AgentDiffPreview diffs={diffs} /> : null}
-      {display.errorBody ? <ToolOutput errorText={display.errorBody} /> : null}
+      {display.errorBody ? <ToolOutput errorText={display.errorBody} rawDetail={display.errorRawSummary} /> : null}
       {suppressBusinessResult ? null : businessResultSlot}
       {hasTextDetail ? <pre className={AGENT_CHAT_PRE_CLASS}>{detail}</pre> : null}
     </>

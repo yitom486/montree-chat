@@ -189,16 +189,27 @@ export function ToolInput({
 export function ToolOutput({
   output,
   errorText,
+  rawDetail,
   className,
   ...props
 }: {
   output?: React.ReactNode
   errorText?: string | null
+  rawDetail?: string | null
 } & React.ComponentProps<'div'>) {
   if (errorText) {
+    const cleanRaw = rawDetail?.trim()
     return (
-      <div className={cn('min-w-0', className)} {...props}>
+      <div className={cn('min-w-0 space-y-1', className)} {...props}>
         <p className="text-[11px] leading-relaxed text-muted-foreground">{errorText}</p>
+        {cleanRaw && cleanRaw !== errorText ? (
+          <details className="text-[10px] text-muted-foreground/85">
+            <summary className="cursor-pointer select-none hover:text-foreground">查看技术细节</summary>
+            <p className="mt-1 break-words rounded bg-muted/40 px-2 py-1 font-mono text-[10px] leading-relaxed [overflow-wrap:anywhere]">
+              {cleanRaw}
+            </p>
+          </details>
+        ) : null}
       </div>
     )
   }

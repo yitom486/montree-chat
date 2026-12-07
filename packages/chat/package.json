@@ -1,16 +1,16 @@
 {
   "name": "@yitom/chat",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "type": "module",
   "sideEffects": [
     "*.css"
   ],
   "description": "通用 ACP 聊天 SDK 统一出口包：contracts, chat-core, chat-ui, chat-session",
   "dependencies": {
-    "@yitom/chat-core": "^0.3.1",
-    "@yitom/chat-session": "^0.3.1",
-    "@yitom/chat-ui": "^0.3.1",
-    "@yitom/contracts": "^0.3.1"
+    "@yitom/chat-core": "^0.3.2",
+    "@yitom/chat-session": "^0.3.2",
+    "@yitom/chat-ui": "^0.3.2",
+    "@yitom/contracts": "^0.3.2"
   },
   "peerDependencies": {
     "@openuidev/react-lang": "^1.2.1",

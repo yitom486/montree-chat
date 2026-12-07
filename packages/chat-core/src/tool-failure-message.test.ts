@@ -69,6 +69,38 @@ describe('explainToolFailure', () => {
 
     const genericSchema = explainToolFailure('工具参数无效：maxLength exceeded', 'custom_tool')
     expect(genericSchema.headline).toBe('工具参数校验未通过')
+    expect(genericSchema.actionable).toBe(false)
+  })
+
+  it('联网搜索/抓取失败按 toolKind 精准说明，不误报「打开文档」且保留脱敏原始原因', () => {
+    const searchTimeout = explainToolFailure(
+      'Request timeout after 15000ms\n    at fetch (internal/http.js:42:9)',
+      '"\\"A Graduate Course\\"" on Web',
+      'search',
+    )
+    expect(searchTimeout.headline).toBe('联网检索超时')
+    expect(searchTimeout.body).not.toMatch(/打开文档|稍等加载/)
+    expect(searchTimeout.actionable).toBe(false)
+    expect(searchTimeout.rawSummary).toBe('Request timeout after 15000ms')
+
+    const searchRateLimit = explainToolFailure('HTTP 429 Too Many Requests', 'web_search', 'search')
+    expect(searchRateLimit.headline).toBe('联网检索受限')
+    expect(searchRateLimit.actionable).toBe(false)
+
+    const searchUnknown = explainToolFailure('', '"foo" on Web', 'search')
+    expect(searchUnknown.headline).toBe('联网检索未成功')
+    expect(searchUnknown.body).not.toMatch(/打开文档/)
+    expect(searchUnknown.actionable).toBe(false)
+
+    const fetchBlocked = explainToolFailure('HTTP 403 Forbidden by Cloudflare', 'fetch_url', 'fetch')
+    expect(fetchBlocked.headline).toBe('网页访问受限')
+    expect(fetchBlocked.actionable).toBe(false)
+
+    const genericNet = explainToolFailure('Error: ECONNRESET at Socket.emit', 'external_api', 'execute')
+    expect(genericNet.headline).toBe('网络请求未成功')
+    expect(genericNet.body).not.toMatch(/打开文档|ECONNRESET/)
+    expect(genericNet.rawSummary).toBe('Error: ECONNRESET at Socket.emit')
+    expect(genericNet.actionable).toBe(false)
   })
 })
 

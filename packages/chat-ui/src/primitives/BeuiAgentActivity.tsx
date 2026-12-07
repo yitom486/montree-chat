@@ -1,14 +1,15 @@
 // BeUI Agent Activity adapter; MIT © 2026 Saurabh Chauhan, see ../LICENSE.beui.
 import { useId, type ReactNode } from 'react'
-import { Ban, Check, ChevronDown, CircleHelp, Loader2, ShieldAlert, XCircle } from 'lucide-react'
+import { AlertCircle, Ban, Check, ChevronDown, CircleHelp, Loader2, ShieldAlert, XCircle } from 'lucide-react'
 import { cn } from './cn.js'
 
-export type BeuiActivityStatus = 'working' | 'complete' | 'failed' | 'cancelled' | 'unknown' | 'approval'
+export type BeuiActivityStatus = 'working' | 'complete' | 'partial' | 'failed' | 'cancelled' | 'unknown' | 'approval'
 
 function ActivityIcon({ status }: { status: BeuiActivityStatus }) {
   const className = 'size-3.5 shrink-0'
   if (status === 'working') return <Loader2 aria-hidden className={cn(className, 'animate-spin text-primary motion-reduce:animate-none')} />
   if (status === 'failed') return <XCircle aria-hidden className={cn(className, 'text-destructive')} />
+  if (status === 'partial') return <AlertCircle aria-hidden className={cn(className, 'text-amber-600 dark:text-amber-400')} />
   if (status === 'approval') return <ShieldAlert aria-hidden className={cn(className, 'text-amber-500')} />
   if (status === 'cancelled') return <Ban aria-hidden className={cn(className, 'text-muted-foreground')} />
   if (status === 'unknown') return <CircleHelp aria-hidden className={cn(className, 'text-muted-foreground')} />
@@ -40,7 +41,7 @@ export function BeuiAgentActivity({ status, heading, description, open, onToggle
   )
 }
 
-export function BeuiActivityRow({ label, target, stateLabel, icon, meta, open, onToggle, failure, children }: {
+export function BeuiActivityRow({ label, target, stateLabel, icon, meta, open, onToggle, failure, failureTone = 'error', children }: {
   label: string
   target?: string | null
   stateLabel: string
@@ -49,6 +50,7 @@ export function BeuiActivityRow({ label, target, stateLabel, icon, meta, open, o
   open: boolean
   onToggle: () => void
   failure?: string | null
+  failureTone?: 'error' | 'soft'
   children: ReactNode
 }) {
   const contentId = useId()
@@ -63,7 +65,11 @@ export function BeuiActivityRow({ label, target, stateLabel, icon, meta, open, o
         <span className="shrink-0 text-[10px] text-muted-foreground">{stateLabel}{meta ? ` · ${meta}` : ''}</span>
         <ChevronDown aria-hidden className={cn('size-3 shrink-0 transition-transform motion-reduce:transition-none', !open && '-rotate-90')} />
       </button>
-      {!open && failure ? <p className="px-1.5 pb-1 text-[11px] text-destructive">{failure}</p> : null}
+      {!open && failure ? (
+        <p className={cn('px-1.5 pb-1 text-[11px]', failureTone === 'soft' ? 'text-amber-700/90 dark:text-amber-400/90' : 'text-destructive')}>
+          {failure}
+        </p>
+      ) : null}
       {open ? <div id={contentId} className="min-w-0 pb-1">{children}</div> : null}
     </div>
   )

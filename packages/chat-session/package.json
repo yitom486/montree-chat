@@ -1,14 +1,14 @@
 {
   "name": "@yitom/chat-session",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "type": "module",
   "sideEffects": false,
   "description": "Montree 聊天会话绑定层：线程/审批/模型配置状态 + ACP 事件归约 + React 绑定与 ChatPanel（对接 acp-client 直接工作）",
   "dependencies": {
     "@agentclientprotocol/sdk": "^1.9.0",
-    "@yitom/chat-core": "^0.3.1",
-    "@yitom/chat-ui": "^0.3.1",
-    "@yitom/contracts": "^0.3.1"
+    "@yitom/chat-core": "^0.3.2",
+    "@yitom/chat-ui": "^0.3.2",
+    "@yitom/contracts": "^0.3.2"
   },
   "peerDependencies": {
     "react": "^19.2.0",

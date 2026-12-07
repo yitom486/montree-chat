@@ -438,7 +438,42 @@ describe('groupChatTimeline 回合归属（U1）', () => {
       nowMs: 9000,
       promotePlan: true,
     })
+    expect(promotedTimeline).toHaveLength(3)
     expect(promotedTimeline.map((i) => i.kind)).toEqual(['message', 'message', 'work-log'])
     expect(promotedTimeline[1]).toMatchObject({ kind: 'message', key: 'msg:p1' })
+  })
+
+  it('可自愈外部失败（如并行联网搜索中 1 败 3 成）且同回合后续正常回复时，收纳进工作记录而非踢成独立红卡', () => {
+    const user = msg({ id: 'u1', role: 'user', text: '推荐密码学教材' })
+    const s1 = msg({ id: 's1', role: 'tool', toolKind: 'search', toolTitle: '"Joy" on Web', toolStatus: 'completed' })
+    const s2 = msg({ id: 's2', role: 'tool', toolKind: 'search', toolTitle: '"Boneh" on Web', toolStatus: 'completed' })
+    const s3 = msg({ id: 's3', role: 'tool', toolKind: 'search', toolTitle: '"MIT" on Web', toolStatus: 'completed' })
+    const s4 = msg({ id: 's4', role: 'tool', toolKind: 'search', toolTitle: '"Applied" on Web', toolStatus: 'failed', toolContentText: 'timeout' })
+    const answer = msg({ id: 'a1', role: 'agent', text: '已为你核对两本教材的官方版本…' })
+
+    const timeline = groupChatTimeline([user, s1, s2, s3, s4, answer], { nowMs: 9000 })
+    expect(timeline.map((i) => i.kind)).toEqual(['message', 'work-log', 'message'])
+    const group = timeline[1]!
+    if (group.kind !== 'work-log') expect.unreachable('应汇总进工作记录')
+    expect(group.toolCallCount).toBe(4)
+    expect(group.completedCount).toBe(3)
+    expect(group.failedCount).toBe(1)
+    expect(group.recoveredFailedCount).toBe(1)
+    expect(group.messages.map((m) => m.id)).toContain('s4')
+
+    // 若是需要用户介入的 Montree 文档上下文未就绪失败，即使后续有正文仍应提升单条并保留恢复入口
+    const docFail = msg({
+      id: 'df1',
+      role: 'tool',
+      toolKind: 'read',
+      toolTitle: 'mcp.montree.montree_read',
+      toolStatus: 'failed',
+      toolContentText: 'snapshot bridge not ready, 稍后重试',
+    })
+    const docTimeline = groupChatTimeline([user, s1, docFail, answer], { nowMs: 9000 })
+    expect(docTimeline.map((i) => i.kind)).toEqual(['message', 'work-log', 'message', 'message'])
+    const docGroup = docTimeline[1]!
+    if (docGroup.kind !== 'work-log') expect.unreachable('应为工作记录')
+    expect(docGroup.recoveredFailedCount).toBe(0)
   })
 })

@@ -5,6 +5,7 @@ import {
   isPromotedToolResultKind,
   readableToolTitle,
 } from './tool-display-model.js'
+import { explainToolFailure } from './tool-failure-message.js'
 
 /**
  * 聊天时间线纯分组（U1）：按真实 user 回合归属，同一回合的普通调用汇总为
@@ -33,6 +34,8 @@ export type ChatTimelineItem =
       thoughtCount: number
       planCount: number
       failedCount: number
+      /** 收纳进工作记录的自愈失败调用数（外部/可恢复失败且同回合后续已有助手正文） */
+      recoveredFailedCount: number
       cancelledCount: number
       unknownCount: number
       isActive: boolean
@@ -108,12 +111,31 @@ function splitTurns(messages: ChatMessage[], scopeKey: string): TurnSlice[] {
 }
 
 /**
+ * 可自愈且已被同回合后续正常回复兜住的非阻塞失败工具，收敛留在工作记录里弱化提示，
+ * 不再踢出主时间线弹窗/红卡制造误导焦虑；仍需用户介入或尚无回复的失败继续提升为单条。
+ */
+function isSelfRecoveredFailedTool(msg: ChatMessage, turnMessages: ChatMessage[]): boolean {
+  if (msg.role !== 'tool' || msg.toolStatus !== 'failed') return false
+  const detail = msg.toolContentText || msg.text || ''
+  const explained = explainToolFailure(
+    detail && detail !== msg.toolTitle ? detail : '',
+    msg.toolTitle || msg.toolName,
+    msg.toolKind,
+  )
+  if (explained.actionable) return false
+  const idx = turnMessages.indexOf(msg)
+  if (idx < 0) return false
+  return turnMessages.slice(idx + 1).some((m) => m.role === 'agent' && m.text.trim().length > 0)
+}
+
+/**
  * 单条提升判定（与旧逻辑同语义，只是不再按连续段切分）：
- * 待审批/失败/未去重提议/富结果各自独立为主时间线单条；已去重提议直接跳过。
+ * 待审批/阻塞失败/未去重提议/富结果各自独立为主时间线单条；已去重提议直接跳过。
  */
 function classifySingle(
   msg: ChatMessage,
   allMessages: ChatMessage[],
+  turnMessages: ChatMessage[],
   pendingToolCallId: string | null,
   isPromotedMessage?: (msg: ChatMessage, allMessages: ChatMessage[]) => boolean,
   claimedToolIds?: Set<string> | null,
@@ -128,7 +150,9 @@ function classifySingle(
   ) {
     return true
   }
-  if (msg.role === 'tool' && msg.toolStatus === 'failed') return true
+  if (msg.role === 'tool' && msg.toolStatus === 'failed') {
+    return !isSelfRecoveredFailedTool(msg, turnMessages)
+  }
   if (msg.role === 'tool' && claimedToolIds?.has(msg.id)) return false
   if (isPromotedMessage?.(msg, allMessages)) return true
   if (isRichToolMessage(msg)) return true
@@ -156,7 +180,7 @@ export function groupChatTimeline(
     const ordinaryAll = turn.all.filter(
       (m) =>
         isActivityRole(m) &&
-        !classifySingle(m, messages, pendingToolCallId, isPromotedMessage, claimedToolIds, promotePlan),
+        !classifySingle(m, messages, turn.all, pendingToolCallId, isPromotedMessage, claimedToolIds, promotePlan),
     )
     const ordinaryVisible = ordinaryAll.filter(isVisible)
     const toolCallCount = ordinaryAll.filter((m) => m.role === 'tool').length
@@ -179,6 +203,7 @@ export function groupChatTimeline(
     }
 
     const failedAll = turn.all.filter((m) => m.role === 'tool' && m.toolStatus === 'failed')
+    const recoveredFailedCount = ordinaryAll.filter((m) => m.role === 'tool' && m.toolStatus === 'failed').length
     const cancelledCount = turn.all.filter(
       (m) => m.role === 'tool' && m.toolStatus === 'cancelled',
     ).length
@@ -227,6 +252,7 @@ export function groupChatTimeline(
         thoughtCount: ordinaryAll.filter((m) => m.role === 'thought').length,
         planCount: ordinaryAll.filter((m) => m.role === 'plan').length,
         failedCount: failedAll.length,
+        recoveredFailedCount,
         cancelledCount,
         unknownCount,
         isActive: activeAll,
@@ -251,7 +277,7 @@ export function groupChatTimeline(
       }
       if (
         isActivityRole(msg) &&
-        !classifySingle(msg, messages, pendingToolCallId, isPromotedMessage, claimedToolIds, promotePlan)
+        !classifySingle(msg, messages, turn.all, pendingToolCallId, isPromotedMessage, claimedToolIds, promotePlan)
       ) {
         continue
       }

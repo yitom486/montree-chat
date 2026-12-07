@@ -151,4 +151,42 @@ describe('ChatActivityGroup 可移植工作记录交互', () => {
     act(() => { approve.click(); approve.click() })
     expect(respond).toHaveBeenCalledExactlyOnceWith('allow')
   })
+
+  it('已自愈的外部失败（3 成功 + 1 联网搜索失败 + 后续正文）在工作记录内弱化呈现：data-state=partial，不挂红叉且可展开查看技术细节', () => {
+    const s1 = tool('s1', { toolKind: 'search', toolTitle: '"Joy" on Web', toolStatus: 'completed' })
+    const s2 = tool('s2', { toolKind: 'search', toolTitle: '"Boneh" on Web', toolStatus: 'completed' })
+    const s3 = tool('s3', { toolKind: 'search', toolTitle: '"MIT" on Web', toolStatus: 'completed' })
+    const s4 = tool('s4', {
+      toolKind: 'search',
+      toolTitle: '"\\"Applied\\"" on Web',
+      toolStatus: 'failed',
+      text: 'HTTP 429 Too Many Requests',
+      toolContentText: 'HTTP 429 Too Many Requests',
+    })
+    const answer: ChatMessage = { id: 'a1', role: 'agent', text: '完整答复', createdAt: 2500 }
+    const item = groupChatTimeline([user, s1, s2, s3, s4, answer], { scopeKey: 'test-thread', nowMs: 3000 })
+      .find((entry) => entry.kind === 'work-log')
+    if (!item || item.kind !== 'work-log') throw new Error('work-log missing')
+
+    render(item)
+    const activity = container.querySelector('[data-slot="agent-activity"]')
+    expect(activity?.getAttribute('data-state')).toBe('partial')
+    expect(header().textContent).toContain('工具调用 4')
+    expect(header().textContent).toContain('未完成 1')
+    expect(header().textContent).not.toContain('失败 1')
+
+    click(header())
+    const rows = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-slot="agent-activity-row"] > button'))
+    expect(rows).toHaveLength(4)
+    const failedRow = rows[3]!
+    expect(failedRow.textContent).toContain('联网搜索')
+    expect(failedRow.textContent).toContain('未完成')
+    expect(container.textContent).toContain('联网检索受限')
+
+    click(failedRow)
+    expect(container.textContent).toContain('联网检索触发了频次限制')
+    expect(container.textContent).not.toContain('打开文档')
+    expect(container.textContent).toContain('查看技术细节')
+    expect(container.textContent).toContain('HTTP 429 Too Many Requests')
+  })
 })

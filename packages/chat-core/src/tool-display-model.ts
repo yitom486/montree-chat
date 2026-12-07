@@ -47,6 +47,8 @@ export interface ToolDisplayModel {
   stateLabel: string
   errorHeadline: string | null
   errorBody: string | null
+  errorRawSummary: string | null
+  errorActionable: boolean
   resultKind: ToolResultKind
   /** 可证实的创建→更新耗时；缺失或不可信时为 null（直接省略，不估算） */
   durationMs: number | null
@@ -105,11 +107,26 @@ const TITLE_RULES: Array<{ test: RegExp; title: string }> = [
   { test: /montree_read|mcp\.montree\.montree_read/i, title: '读取文档' },
   { test: /montree_get_selection/i, title: '读取选区' },
   { test: /montree_capture_viewport/i, title: '读取当前页' },
+  { test: /\b(?:web_?fetch|fetch_?url|fetch_?web)\b/i, title: '网页读取' },
+  { test: /^"[\s\S]*"\s+on\s+Web$|\b(?:web_?search|search_web)\b/i, title: '联网搜索' },
   { test: /\bsearch\b|montree_search|全文检索/i, title: '搜索文档' },
   { test: /terminal/i, title: '终端执行' },
   { test: /read_text_file|\bread\b/i, title: '读取文件' },
   { test: /write_text_file|\bwrite\b|\bedit\b/i, title: '写入文件' },
 ]
+
+function unescapeQuotedText(text: string): string {
+  return text.replace(/\\(["\\])/g, '$1').trim()
+}
+
+function extractQuotedWebSearchQuery(rawTitle?: string): string | null {
+  const raw = (rawTitle ?? '').trim()
+  if (!raw) return null
+  const match = raw.match(/^"((?:[^"\\]|\\.)+)"\s+on\s+Web$/i)
+  if (!match?.[1]) return null
+  const unescaped = unescapeQuotedText(match[1])
+  return unescaped || null
+}
 
 export function readableToolTitle(rawTitle?: string): string {
   const raw = (rawTitle ?? '').trim()
@@ -118,7 +135,10 @@ export function readableToolTitle(rawTitle?: string): string {
   for (const rule of TITLE_RULES) {
     if (rule.test.test(raw)) return rule.title
   }
-  return raw
+  if (raw.startsWith('"') && raw.endsWith('"') && raw.length > 2) {
+    return unescapeQuotedText(raw.slice(1, -1)) || raw
+  }
+  return unescapeQuotedText(raw)
 }
 
 function basename(path: string): string {
@@ -127,7 +147,7 @@ function basename(path: string): string {
 }
 
 export function summarizeToolTarget(
-  message: Pick<ChatMessage, 'toolDiffs' | 'toolLocations' | 'toolInputSummary'>,
+  message: Pick<ChatMessage, 'toolDiffs' | 'toolLocations' | 'toolInputSummary' | 'toolTitle'>,
 ): string | null {
   const input = message.toolInputSummary
   if (input?.title) return input.title
@@ -139,7 +159,7 @@ export function summarizeToolTarget(
   if (locations.length > 1) return `${locations.length} 个文件`
   if (input?.path) return basename(input.path)
   if (input?.query) return input.query
-  return null
+  return extractQuotedWebSearchQuery(message.toolTitle)
 }
 
 /** 富业务结果分类：与展示提升共用同一判定（present 优先用 enrich 结果，其次解析/标题与工具名门限）。 */
@@ -217,7 +237,7 @@ export function toToolDisplayModel(
   const detail = message.toolContentText || message.text
   const failed = state === 'failed'
   const failure = failed
-    ? explainToolFailure(detail && detail !== message.toolTitle ? detail : '', message.toolTitle)
+    ? explainToolFailure(detail && detail !== message.toolTitle ? detail : '', message.toolTitle || message.toolName, message.toolKind)
     : null
   const resultKind = classifyToolResultKind(message)
   const targetSummary = summarizeToolTarget(message)
@@ -249,6 +269,8 @@ export function toToolDisplayModel(
     stateLabel: toolStateLabel(state),
     errorHeadline: failure?.headline ?? null,
     errorBody: failure?.body ?? null,
+    errorRawSummary: failure?.rawSummary ?? null,
+    errorActionable: failure?.actionable ?? false,
     resultKind,
     durationMs,
     hasBodyDetails:

@@ -101,6 +101,17 @@ describe('readableToolTitle', () => {
   it('montree_present 映射中文标题并分类提升', () => {
     expect(readableToolTitle('mcp.montree.montree_present')).toBe('展示呈现')
   })
+
+  it('联网搜索识别为「联网搜索」并支持反转义引号查询目标', () => {
+    const raw = '"\\"A Graduate Course in Applied Cryptography\\" Boneh Shoup" on Web'
+    expect(readableToolTitle(raw)).toBe('联网搜索')
+    expect(readableToolTitle('search')).toBe('搜索文档')
+    const model = toToolDisplayModel(tool({ toolTitle: raw, toolKind: 'search', toolStatus: 'failed' }))
+    expect(model.title).toBe('联网搜索')
+    expect(model.targetSummary).toBe('"A Graduate Course in Applied Cryptography" Boneh Shoup')
+    expect(model.errorHeadline).toBe('联网检索未成功')
+    expect(model.errorActionable).toBe(false)
+  })
 })
 
 describe('summarizeToolTarget', () => {
@@ -180,9 +191,12 @@ describe('toToolDisplayModel', () => {
     expect(failed.state).toBe('failed')
     expect(failed.errorHeadline).toBeTruthy()
     expect(failed.errorBody).toBeTruthy()
+    expect(failed.errorRawSummary).toBe('未知工具 xxx')
+    expect(failed.errorActionable).toBe(true)
     const ok = toToolDisplayModel(tool({ toolStatus: 'completed' }))
     expect(ok.errorHeadline).toBeNull()
     expect(ok.errorBody).toBeNull()
+    expect(ok.errorRawSummary).toBeNull()
   })
 
   it('时长只用可证实数据，缺失时省略', () => {

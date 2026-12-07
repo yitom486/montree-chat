@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ComponentProps } from 'react'
+import { AlertCircle } from 'lucide-react'
 import { formatDuration, toToolDisplayModel, type ChatMessage, type ChatTimelineItem } from '@yitom/chat-core'
 import { AgentChatItem, AgentChatItemBody } from '../primitives/AgentChatItem.js'
 import { BeuiAgentActivity, BeuiActivityRow } from '../primitives/BeuiAgentActivity.js'
@@ -54,11 +55,13 @@ function WorkLogToolRow({ message, claimedToolIds, ...context }: { message: Chat
               : display.state === 'pending'
                 ? 'pending'
                 : 'unknown'
+  const isSoftFailure = display.state === 'failed'
   return (
     <BeuiActivityRow label={display.title} target={display.targetSummary}
-      stateLabel={{ 'in-progress': '执行中', pending: '待执行', completed: '已完成', failed: '失败', cancelled: '已取消', unknown: '未知', 'awaiting-approval': '等待批准' }[display.state]}
-      icon={<ToolStateIcon state={aiState} />} meta={display.durationMs != null ? formatDuration(display.durationMs) : undefined}
-      open={open} onToggle={() => setOpen(value => !value)} failure={display.errorHeadline}>
+      stateLabel={isSoftFailure ? '未完成' : { 'in-progress': '执行中', pending: '待执行', completed: '已完成', failed: '失败', cancelled: '已取消', unknown: '未知', 'awaiting-approval': '等待批准' }[display.state]}
+      icon={isSoftFailure ? <AlertCircle aria-hidden className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" /> : <ToolStateIcon state={aiState} />}
+      meta={display.durationMs != null ? formatDuration(display.durationMs) : undefined}
+      open={open} onToggle={() => setOpen(value => !value)} failure={display.errorHeadline} failureTone={isSoftFailure ? 'soft' : 'error'}>
       <AgentToolCallCard
         message={message}
         suppressBusinessResult={claimedToolIds?.has(message.id)}
@@ -98,7 +101,9 @@ export function ChatActivityGroup({ group, running, claimedToolIds, ...context }
   const thoughts = group.messages.filter(message => message.role !== 'tool')
   const tools = isRunning ? (latestTool ? [latestTool] : []) : group.messages.filter(message => message.role === 'tool')
 
-  const doneCount = group.completedCount + group.failedCount + group.cancelledCount
+  const recoveredFailedCount = group.recoveredFailedCount ?? 0
+  const blockingFailedCount = Math.max(0, group.failedCount - recoveredFailedCount)
+  const doneCount = Math.min(group.toolCallCount, group.completedCount + recoveredFailedCount + group.cancelledCount)
   const summary = isRunning
     ? group.hasAwaitingApproval
       ? `等待批准${group.hasTrustedTime ? ` · 历时 ${group.durationLabel}` : ''}`
@@ -108,7 +113,8 @@ export function ChatActivityGroup({ group, running, claimedToolIds, ...context }
   const sub = [
     group.thoughtCount > 0 && group.toolCallCount > 0 ? `思考 ${group.thoughtCount}` : null,
     group.planCount > 0 ? `计划 ${group.planCount}` : null,
-    group.failedCount > 0 ? `失败 ${group.failedCount}` : null,
+    blockingFailedCount > 0 ? `失败 ${blockingFailedCount}` : null,
+    recoveredFailedCount > 0 ? `未完成 ${recoveredFailedCount}` : null,
     group.cancelledCount > 0 ? `已取消 ${group.cancelledCount}` : null,
     group.unknownCount > 0 ? `未知 ${group.unknownCount}` : null,
     group.hiddenToolCallCount > 0 ? `含未加载 ${group.hiddenToolCallCount} 条` : null,
@@ -126,7 +132,7 @@ export function ChatActivityGroup({ group, running, claimedToolIds, ...context }
     >
       <BeuiAgentActivity heading={summary}
         description={sub}
-        status={group.hasAwaitingApproval ? 'approval' : isRunning ? 'working' : group.hasFailure ? 'failed' : group.unknownCount ? 'unknown' : group.cancelledCount ? 'cancelled' : 'complete'}
+        status={group.hasAwaitingApproval ? 'approval' : isRunning ? 'working' : blockingFailedCount > 0 ? 'failed' : recoveredFailedCount > 0 ? 'partial' : group.unknownCount ? 'unknown' : group.cancelledCount ? 'cancelled' : 'complete'}
         open={open} onToggle={() => { userToggled.current = true; setOpen(value => !value) }}>
         <AgentChatItemBody className="space-y-1 border-border/30 px-2 py-2">
           {[...thoughts, ...tools].map((message) =>
