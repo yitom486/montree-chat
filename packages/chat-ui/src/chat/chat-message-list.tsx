@@ -319,6 +319,10 @@ export const ChatMessageList = memo(function ChatMessageList(
   // 用户上翻看历史的意图（可信滚轮/触摸）：真向上滚轮或触摸滑动时置位；
   // 向下滚回底部或点「回到底部」时复位。置位期间新回合不抢滚动位置。
   const userScrolledUpRef = useRef(initialScroll?.pinned === false)
+  const streamingAnyRef = useRef(streamingAny)
+  streamingAnyRef.current = streamingAny
+  const prevScrollTopRef = useRef<number | null>(null)
+  const programmaticScrollUntilRef = useRef(0)
   const onScrollSnapshotRef = useRef(onScrollSnapshot)
   onScrollSnapshotRef.current = onScrollSnapshot
   const initialScrollRef = useRef(initialScroll)
@@ -331,11 +335,26 @@ export const ChatMessageList = memo(function ChatMessageList(
   const checkNearBottom = useCallback(() => {
     const el = viewportRef.current
     if (!el) return
-    const distance = el.scrollHeight - el.scrollTop - el.clientHeight
+    const prevTop = prevScrollTopRef.current
+    const curTop = el.scrollTop
+    prevScrollTopRef.current = curTop
+    const distance = el.scrollHeight - curTop - el.clientHeight
     const near = distance <= 96
-    isNearBottomRef.current = near
     // 回到底部附近即视为不再看历史（含拖滚动条/键盘回底），恢复新回合跟随
-    if (near) userScrolledUpRef.current = false
+    if (near) {
+      userScrolledUpRef.current = false
+      programmaticScrollUntilRef.current = 0
+    }
+    const inProgrammaticScroll = Date.now() < programmaticScrollUntilRef.current
+    const scrolledUp = prevTop !== null && curTop < prevTop - 1
+    // 非用户上翻导致的短暂离底：
+    // 1) 新提问 / 点「回到底部」触发的平滑滚底与窗口切换尚未落稳（用户真实滚轮/触摸会立即清零该窗口）；
+    // 2) 回合进行中（streamingAny）因高卡片/图表撑高 scrollHeight 导致离底但用户并未上滑或拖滚动条上移。
+    // 这些情形不得冻结 chatWindow.start，否则本轮随后到达的助手回复会被分页窗裁在屏外。
+    if (!near && !userScrolledUpRef.current && (inProgrammaticScroll || (streamingAnyRef.current && !scrolledUp))) {
+      return
+    }
+    isNearBottomRef.current = near
     // 离底时冻结当前窗口；重新贴底才跟随新消息。
     setChatWindow((prev) => {
       const start = near ? null : prev.start ?? Math.max(0, messagesLengthRef.current - prev.count)
@@ -346,7 +365,7 @@ export const ChatMessageList = memo(function ChatMessageList(
     // 高频但宿主侧无订阅者重渲染，落盘由宿主 persist 节流合并。
     // 携带绑定线程 id，不临时读活动线程：切线程后本实例迟到回调仍写旧线程。
     onScrollSnapshotRef.current?.(threadId, {
-      scrollTop: el.scrollTop,
+      scrollTop: curTop,
       pinned: near,
       windowStart: near ? null : windowRef.current.start ?? Math.max(0, messagesLengthRef.current - windowRef.current.count),
       windowCount: windowRef.current.count,
@@ -367,10 +386,15 @@ export const ChatMessageList = memo(function ChatMessageList(
     const mark = (e: Event) => {
       if ('deltaY' in e && typeof (e as WheelEvent).deltaY === 'number') {
         const { deltaY } = e as WheelEvent
-        if (deltaY < 0) userScrolledUpRef.current = true
-        else if (deltaY > 0 && isNearBottomRef.current) userScrolledUpRef.current = false
+        if (deltaY < 0) {
+          userScrolledUpRef.current = true
+          programmaticScrollUntilRef.current = 0
+        } else if (deltaY > 0 && isNearBottomRef.current) {
+          userScrolledUpRef.current = false
+        }
       } else {
         userScrolledUpRef.current = true
+        programmaticScrollUntilRef.current = 0
       }
     }
     el.addEventListener('wheel', mark, { passive: true, capture: true })
@@ -388,6 +412,8 @@ export const ChatMessageList = memo(function ChatMessageList(
     } else if (lastUserMsgId && lastUserMsgId !== prevUserMsgIdRef.current) {
       // 新提问属于用户主动开始的新回合，恢复最新窗口（用户正在看历史时不抢位置）。
       isNearBottomRef.current = true
+      programmaticScrollUntilRef.current = Date.now() + 800
+      prevScrollTopRef.current = null
       setChatWindow((prev) => (prev.start !== null ? { ...prev, start: null } : prev))
       const el = viewportRef.current
       if (el) {
@@ -403,7 +429,10 @@ export const ChatMessageList = memo(function ChatMessageList(
   useEffect(() => {
     if (prompting && isNearBottomRef.current) {
       const el = viewportRef.current
-      if (el) el.scrollTop = el.scrollHeight
+      if (el) {
+        el.scrollTop = el.scrollHeight
+        prevScrollTopRef.current = el.scrollTop
+      }
     }
   }, [prompting])
 
@@ -416,14 +445,19 @@ export const ChatMessageList = memo(function ChatMessageList(
     const saved = initialScrollRef.current
     if (!saved || saved.pinned !== false) {
       el.scrollTop = el.scrollHeight
+      prevScrollTopRef.current = el.scrollTop
       return
     }
     el.scrollTop = saved.scrollTop
+    prevScrollTopRef.current = el.scrollTop
     // 挂载后下一帧再设一次：子级 autoScroll 与懒加载块撑高都可能抢置底，
     // 用户一帧内无法操作，无条件补设是安全的。
     const frame = requestAnimationFrame(() => {
       const target = viewportRef.current
-      if (target) target.scrollTop = saved.scrollTop
+      if (target) {
+        target.scrollTop = saved.scrollTop
+        prevScrollTopRef.current = target.scrollTop
+      }
     })
     return () => cancelAnimationFrame(frame)
   }, [threadId])
@@ -431,6 +465,8 @@ export const ChatMessageList = memo(function ChatMessageList(
   const handleScrollToBottom = useCallback(() => {
     isNearBottomRef.current = true
     userScrolledUpRef.current = false
+    programmaticScrollUntilRef.current = Date.now() + 800
+    prevScrollTopRef.current = null
     setChatWindow((prev) => (prev.start !== null ? { ...prev, start: null } : prev))
     const el = viewportRef.current
     if (el) {
@@ -510,6 +546,7 @@ export const ChatMessageList = memo(function ChatMessageList(
     const viewport = viewportRef.current ?? resolveScrollViewport(el) ?? el?.parentElement
     if (!viewport) return
     viewport.scrollTop = preserved.top + (viewport.scrollHeight - preserved.height)
+    prevScrollTopRef.current = viewport.scrollTop
   }, [windowKey])
 
   const inlinePresent = useMemo(() => planInlinePresent(messages, new Set(visibleMessages.map(m => m.id))), [messages, visibleMessages])

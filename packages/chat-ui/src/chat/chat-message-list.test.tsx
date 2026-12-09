@@ -50,6 +50,7 @@ describe('ChatMessageList 通用列表', () => {
   async function renderList(props: {
     messages?: ChatMessage[]
     threadId?: string
+    prompting?: boolean
     initialScroll?: ChatScrollSnapshot | null
     onScrollSnapshot?: (threadId: string, snapshot: ChatScrollSnapshot) => void
     emptyState?: React.ReactNode
@@ -67,6 +68,7 @@ describe('ChatMessageList 通用列表', () => {
         createElement(ChatMessageList, {
           messages: props.messages ?? makeMessages(12),
           threadId: props.threadId ?? 't1',
+          prompting: props.prompting,
           initialScroll: props.initialScroll,
           onScrollSnapshot: props.onScrollSnapshot,
           emptyState: props.emptyState,
@@ -421,5 +423,57 @@ describe('ChatMessageList 通用列表', () => {
     // 原工具位置不再留独立结果卡，直接折叠进工作记录
     expect(container.querySelectorAll('[data-acp-probe="result"]')).toHaveLength(0)
     expect(container.querySelectorAll('[data-acp-probe="activity"]')).toHaveLength(1)
+  })
+
+  it('回合中平滑滚底或高卡片撑高触发离底滚动时不冻结分页窗，新到达的助手回复仍可见', async () => {
+    const base = makeMessages(10)
+    await renderList({ messages: base, prompting: false })
+    const el = viewport()
+    let scrollHeight = 1500
+    Object.defineProperty(el, 'scrollHeight', { get: () => scrollHeight, configurable: true })
+    Object.defineProperty(el, 'clientHeight', { value: 500, configurable: true })
+    await act(async () => {
+      el.scrollTop = 1000
+      el.dispatchEvent(new Event('scroll', { bubbles: true }))
+    })
+
+    // 1) 发送新提问并进入 prompting，模拟高工具卡把 scrollHeight 撑高 600px 且 scroll 触发时 distance > 96
+    const withUserAndTool: ChatMessage[] = [
+      ...base,
+      { id: 'u-tall', role: 'user', text: 'diagram:timeline', createdAt: 2000 },
+      { id: 't-tall', role: 'tool', toolCallId: 'tc-tall', toolTitle: 'montree_present', toolStatus: 'completed', text: '卡', createdAt: 2001 },
+    ]
+    await renderList({ messages: withUserAndTool, prompting: true })
+    scrollHeight = 2100
+    await act(async () => {
+      // scrollTop 未向下追平（distance = 600 > 96），但用户并未上滑
+      el.scrollTop = 1000
+      el.dispatchEvent(new Event('scroll', { bubbles: true }))
+    })
+
+    // 紧接着本轮助手最终文本到达：窗口未被误冻结，回复必须可见
+    const withReply: ChatMessage[] = [
+      ...withUserAndTool,
+      { id: 'a-tall', role: 'agent', text: 'SVG:mock|timeline', createdAt: 2002 },
+    ]
+    await renderList({ messages: withReply, prompting: false })
+    expect(container.textContent).toContain('SVG:mock|timeline')
+
+    // 2) 若回合进行中用户真的向上滚轮，则应立即冻结窗口、不抢位置
+    const nextTurn: ChatMessage[] = [
+      ...withReply,
+      { id: 'u-scroll', role: 'user', text: '下一轮', createdAt: 2100 },
+    ]
+    await renderList({ messages: nextTurn, prompting: true })
+    await act(async () => {
+      el.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -200 }))
+      el.scrollTop = 400
+      el.dispatchEvent(new Event('scroll', { bubbles: true }))
+    })
+    await renderList({
+      messages: [...nextTurn, { id: 'a-scroll', role: 'agent', text: '被冻结不显示的回复', streaming: true, createdAt: 2101 }],
+      prompting: true,
+    })
+    expect(container.textContent).not.toContain('被冻结不显示的回复')
   })
 })
