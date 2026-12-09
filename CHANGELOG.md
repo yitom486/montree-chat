@@ -2,6 +2,13 @@
 
 记录 montree-chat 各包（`@yitom/*`，五包锁步发布）的主要变更。
 
+## [0.3.4] - 2026-12-09
+
+- **GenUI 轻壳化、免 ID 顺序流式语法与 `ActionChips` 胶囊组件（32 种内置组件）**：
+  - `@yitom/contracts`：新增 `GenUiChrome`（`'card' | 'minimal' | 'bare'`）支持全链路透传（`PresentGenUi`、`GenUiPatch`、`parseGenUiStream`、`GEN_UI_TOOL_INPUT_SCHEMA`）；`parseGenUiStream` 支持免写 `root`/`id`/`children` 的极简顺序元素行（自动合成隐式 `Stack`）及显式 `root` 行写坏时的闭合兜底恢复；`GEN_UI_BUILTIN_TYPES` 扩展至 32 种（新增 `ActionChips`），并收紧 `Text` 目录描述仅用于卡片内动态读数/条件短文案，明确常规解释段落留给外层 Markdown。
+  - `@yitom/chat-ui`：`InlineGenUiCard` 默认采用 `minimal` 轻壳（单行轻标题 + 桌面端 hover 浮现动作栏、移除工程味组件计数副标题，单自成边框根组件自动去双边框）；流式指示器改为标题旁极轻呼吸微点，闭合零高度跳变；新增 `ActionChipsComp`（支持 `stateKey` 0ms 本地视角切换与自然语句追问提交）。
+  - 五个 SDK 包锁步发布为 `0.3.4`。
+
 ## [0.3.3] - 2026-12-07
 
 - **GenUI 扩展至 31 种内置组件与 14 种主流零依赖 SVG 图表**：

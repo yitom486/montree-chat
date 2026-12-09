@@ -49,7 +49,12 @@ export const GEN_UI_BUILTIN_TYPES = [
   'Checklist',
   'Quiz',
   'Button',
+  'ActionChips',
 ] as const
+
+export const GEN_UI_CHROME_MODES = ['card', 'minimal', 'bare'] as const
+
+export type GenUiChrome = (typeof GEN_UI_CHROME_MODES)[number]
 
 export const GEN_UI_CHART_TYPES = [
   'bar',
@@ -105,6 +110,7 @@ export type GenUiNormalizeResult =
 export interface GenUiPatch {
   title?: string
   summary?: string | null
+  chrome?: GenUiChrome | null
   root?: string
   state?: Record<string, unknown>
   computed?: Record<string, string | null>
@@ -738,7 +744,7 @@ export const GEN_UI_BUILTIN_CATALOG_META: readonly GenUiCatalogComponentMeta[] =
   { type: 'Stepper', category: 'layout', signature: 'Stepper({ id?, steps: [{ id?, title, subtitle?, description?, badge? }], defaultStep?: number })', summary: '可用 children 按步切换子组件，支持绑定 state 联动' },
   { type: 'Separator', category: 'layout', signature: 'Separator({ label? })' },
   // display
-  { type: 'Text', category: 'display', signature: 'Text({ content, variant?: "title"|"subtitle"|"body"|"muted"|"caption" })', summary: '支持 **粗体** / *斜体* / `行内代码`' },
+  { type: 'Text', category: 'display', signature: 'Text({ content, variant?: "title"|"subtitle"|"body"|"muted"|"caption" })', summary: '仅用于卡片内 {{expr}} 动态读数、visibleWhen 条件结论或容器内短标签；常规解释段落请写在卡片外 Markdown' },
   { type: 'Badge', category: 'display', signature: 'Badge({ label, tone?: "neutral"|"primary"|"success"|"warning"|"danger" })' },
   { type: 'Callout', category: 'display', signature: 'Callout({ title?, content, tone?: "info"|"success"|"warning"|"danger" })' },
   { type: 'Progress', category: 'display', signature: 'Progress({ label?, value, valueFrom?, max?: 100 })' },
@@ -764,6 +770,7 @@ export const GEN_UI_BUILTIN_CATALOG_META: readonly GenUiCatalogComponentMeta[] =
   { type: 'Checklist', category: 'input', signature: 'Checklist({ id, label?, strikethrough?: boolean, items: [{ id, label, checked?, note? }] })' },
   { type: 'Quiz', category: 'input', signature: 'Quiz({ id?, title?, questions: [{ id?, type?: "single"|"multi"|"cloze", prompt, options?, answer, explanation?, hint?, placeholder? }], allowRetry?: boolean })', summary: '端侧 0ms 即时判分与解析练习卡' },
   { type: 'Button', category: 'input', signature: 'Button({ label, action?: "submit"|"copy"|"reset"|"setState"|"callTool", payload?, toolName?, toolArgs?, resultKey?, variant?: "primary"|"secondary"|"outline"|"ghost" })' },
+  { type: 'ActionChips', category: 'input', signature: 'ActionChips({ label?, stateKey?, items: [{ label, prompt?, value?, badge?, tone? }] })', summary: '横向追问/快捷视角切换胶囊条；带 stateKey 时切换本地 state，否则点击直接发送追问' },
 ]
 
 function mergeCatalogMeta(
@@ -834,10 +841,11 @@ export function buildGenUiInlinePrompt(
 ): string {
   const entries = mergeCatalogMeta(extraComponents)
   return [
-    '正文内联流式 GenUI 协议：在回答正文中使用 ```gen-ui 围栏按行输出 JSONL 指令，前端会边流式输出边渐进渲染：',
-    '- 元信息行：`{"meta":{"title":"标题","summary":"可选摘要","root":"root"}}`',
-    '- 状态与公式行：`{"state":{"qps":100},"computed":{"monthly":"qps * 18"}}`',
-    '- 元素行（每行一个扁平组件）：`{"id":"root","type":"Stack","children":["m1"]}`；删除元素可用 `{"op":"remove","id":"m1"}`',
+    '正文内联流式 GenUI 协议：在回答正文中使用 ```gen-ui 围栏按行输出 JSONL 指令，前端会边流式输出边渐进渲染（普通解释段落请写在卡片外 Markdown，卡片只放结构化视图/交互控件）：',
+    '- 元信息行（可选）：`{"meta":{"title":"标题","summary":"可选摘要","chrome":"minimal|bare|card"}}`（内联默认 minimal 轻壳；纯胶囊条或极简微卡可用 bare 无壳）',
+    '- 状态与公式行（可选）：`{"state":{"rate":8},"computed":{"years":"round(72 / rate)"}}`',
+    '- 极简顺序元素行（推荐，免写 root/id/children，自动按顺序垂直排布）：`{"type":"Slider","props":{"id":"rate","label":"年化","min":1,"max":20}}`、`{"type":"Metric","props":{"label":"翻倍年数","value":"{{years}} 年"}}`',
+    '- 嵌套布局行（需 Grid/Tabs/Stepper 等容器时显式写 id/children）：`{"id":"root","type":"Grid","props":{"columns":2},"children":["a","b"]}`；删除可用 `{"op":"remove","id":"a"}`',
     GEN_UI_EXPRESSION_LINE,
     `可用组件目录（共 ${entries.length} 种）：`,
     ...formatCatalogSection(entries),
@@ -870,6 +878,7 @@ export const GEN_UI_TOOL_INPUT_SCHEMA = {
     targetId: { type: 'string', maxLength: 160, description: '可选：传入已有卡片 ID 进行整卡替换/复用同一卡位' },
     title: { type: 'string', maxLength: 200, description: '卡片标题' },
     summary: { type: 'string', maxLength: 1000, description: '可选副标题或一句话摘要' },
+    chrome: { type: 'string', enum: ['card', 'minimal', 'bare'], description: '可选外壳样式：minimal 轻壳、bare 无框嵌入、card 完整标题栏' },
     root: { type: 'string', maxLength: 80, description: '可选根元素 ID（缺省时自动推断首个或 root 节点）' },
     elements: {
       type: 'object',
@@ -907,6 +916,7 @@ export const GEN_UI_PATCH_TOOL_INPUT_SCHEMA = {
     targetId: { type: 'string', maxLength: 160, description: '目标卡片的 resultId（如 present-gen-ui-xxx 或 inline-gen-ui-xxx）' },
     title: { type: 'string', maxLength: 200, description: '可选：更新卡片标题' },
     summary: { type: ['string', 'null'], maxLength: 1000, description: '可选：更新或清空摘要' },
+    chrome: { type: ['string', 'null'], enum: ['card', 'minimal', 'bare', null], description: '可选：切换外壳样式或恢复默认（传 null）' },
     root: { type: 'string', maxLength: 80, description: '可选：切换根元素 ID' },
     state: { type: 'object', description: '可选：浅合并到 spec.state 的状态键值对' },
     computed: {

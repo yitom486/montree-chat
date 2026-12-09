@@ -1,8 +1,13 @@
 import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { LayoutGrid, PanelRightOpen } from 'lucide-react'
-import { COMPONENT_UI_MAX_SUBMIT_BYTES, type GenUiElement, type GenUiSpec, type PresentGenUi } from '@yitom/contracts'
+import {
+  COMPONENT_UI_MAX_SUBMIT_BYTES,
+  type GenUiChrome,
+  type GenUiElement,
+  type GenUiSpec,
+  type PresentGenUi,
+} from '@yitom/contracts'
 import { ArtifactZoomSurface } from '../artifacts/artifact-zoom-surface.js'
-import { BeuiAgentProgress } from '../primitives/BeuiAgentProgress.js'
 import { Button } from '../primitives/button.js'
 import { cn } from '../primitives/cn.js'
 import { useChatUiContext } from '../chat/chat-ui-context.js'
@@ -83,6 +88,26 @@ export function buildGenUiSubmitPayload(
 ): GenerativeSubmitPayload {
   const merged: GenUiState = { ...state, ...(extraPayload ?? {}) }
   const selections = normalizeStateForSelections(merged)
+
+  // 纯追问胶囊点击（无其他交互态字段）：以自然追问语句呈现，不套“已提交（来自…）”表单壳
+  if (
+    extraPayload &&
+    typeof extraPayload.prompt === 'string' &&
+    extraPayload.prompt.trim().length > 0 &&
+    Object.keys(extraPayload).length === 1 &&
+    Object.keys(state).length === 0
+  ) {
+    const cleanPrompt = extraPayload.prompt.trim()
+    return {
+      resultId: result.id,
+      threadId,
+      title: result.title,
+      selections,
+      displayText: cleanPrompt,
+      promptText: cleanPrompt,
+    }
+  }
+
   const entries = Object.entries(selections)
   const displayParts = entries.map(([key, value]) => {
     const label = fieldLabels?.get(key) ?? key
@@ -190,9 +215,25 @@ function renderGenUiElement(
   )
 }
 
+/** 自带边框与容器背景的根组件：在 minimal 轻壳下不额外套外边框，消除双层套娃。 */
+const SELF_FRAMED_GEN_UI_TYPES = new Set([
+  'Card',
+  'Compare',
+  'Matrix',
+  'Table',
+  'Chart',
+  'Diagram',
+  'Tree',
+  'Quiz',
+  'CodeBlock',
+  'Metric',
+  'Evidence',
+  'DocPatchPreview',
+])
+
 /**
  * 声明式扁平树 Generative UI 卡片（Track A）：
- * 零 eval、跨模型友好、支持 19 个内置组件 + 零依赖 SVG 图表 + 宿主 `catalog` 扩展槽。
+ * 零 eval、跨模型友好、支持 32 个内置组件 + 14 种零依赖 SVG 图表 + 宿主 `catalog` 扩展槽。
  */
 export function GenUiCard({
   result,
@@ -208,11 +249,13 @@ export function GenUiCard({
   renderHeaderActions,
   onOpenInPane,
   renderMermaid,
+  chrome,
   bare = false,
   zoomable,
   className,
 }: GenUiCardProps) {
-  const enableZoom = (zoomable ?? !bare) && !streaming
+  const effectiveChrome: GenUiChrome = bare ? 'bare' : (chrome ?? result.chrome ?? 'card')
+  const enableZoom = (zoomable ?? effectiveChrome !== 'bare') && !streaming
   const { renderMermaid: ctxRenderMermaid, cardHostBridge, genUiCatalog: ctxGenUiCatalog } = useChatUiContext()
   const resolvedRenderMermaid = renderMermaid ?? ctxRenderMermaid
   const resolvedExternalInitialState = useMemo(
@@ -513,6 +556,9 @@ export function GenUiCard({
   )
 
   const elementCount = Object.keys(result.spec.elements).length
+  const rootEl = result.spec.elements[result.spec.root]
+  const isSelfFramedRoot = Boolean(rootEl && SELF_FRAMED_GEN_UI_TYPES.has(rootEl.type))
+  const isPureChipsRoot = rootEl?.type === 'ActionChips'
 
   const innerContent = (
     <>
@@ -524,9 +570,8 @@ export function GenUiCard({
       <GenUiErrorBoundary>
         {streaming && elementCount === 0 ? (
           <div className="space-y-2" data-testid="gen-ui-streaming-skeleton">
-            <div className="h-4 w-1/3 animate-pulse rounded bg-muted/50 motion-reduce:animate-none" />
-            <div className="h-10 w-full animate-pulse rounded-lg bg-muted/50 motion-reduce:animate-none" />
-            <BeuiAgentProgress label="正在生成交互视图…" elapsedSeconds={null} />
+            <div className="h-3.5 w-1/3 animate-pulse rounded bg-muted/50 motion-reduce:animate-none" />
+            <div className="h-9 w-full animate-pulse rounded-lg bg-muted/45 motion-reduce:animate-none" />
           </div>
         ) : (
           <div className="min-w-0">
@@ -538,11 +583,6 @@ export function GenUiCard({
               new Set<string>(),
               0,
             )}
-            {streaming ? (
-              <div data-testid="gen-ui-streaming-footer" className="pt-2">
-                <BeuiAgentProgress label="正在构建组件…" elapsedSeconds={null} />
-              </div>
-            ) : null}
           </div>
         )}
       </GenUiErrorBoundary>
@@ -555,24 +595,156 @@ export function GenUiCard({
     innerContent
   )
 
-  if (bare) {
+  const streamingDot = streaming ? (
+    <span
+      data-testid="gen-ui-streaming-footer"
+      aria-label="正在生成"
+      className="inline-block size-1.5 shrink-0 animate-pulse rounded-full bg-primary/70 motion-reduce:animate-none"
+    />
+  ) : null
+
+  if (effectiveChrome === 'bare') {
     return (
       <div
         className={cn('@container min-w-0', className)}
         inert={streaming || undefined}
         aria-busy={streaming || undefined}
+        data-gen-ui-chrome="bare"
         data-gen-ui-streaming={streaming ? 'true' : undefined}
         data-testid="gen-ui-card"
         data-present-id={result.id}
       >
+        {streaming ? (
+          <div
+            data-testid="gen-ui-streaming-footer"
+            aria-label="正在生成"
+            className="mb-1 h-0.5 w-16 animate-pulse rounded-full bg-primary/45 motion-reduce:animate-none"
+          />
+        ) : null}
         {body}
+      </div>
+    )
+  }
+
+  const actionsNode =
+    renderHeaderActions || onOpenInPane ? (
+      <div
+        className={cn(
+          'flex shrink-0 items-center gap-1',
+          effectiveChrome === 'minimal'
+            ? 'opacity-80 transition-opacity sm:opacity-0 sm:group-hover/genui:opacity-100 sm:group-focus-within/genui:opacity-100'
+            : '',
+        )}
+      >
+        {renderHeaderActions ? renderHeaderActions({ result, state, resolvedState }) : null}
+        {onOpenInPane ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-6 shrink-0 gap-1 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+            onClick={() => onOpenInPane(result)}
+            title="在独立面板打开"
+          >
+            <PanelRightOpen className="size-3" />
+            <span>展开面板</span>
+          </Button>
+        ) : null}
+      </div>
+    ) : null
+
+  if (effectiveChrome === 'minimal') {
+    const hasExplicitTitle = Boolean(result.title && result.title !== '交互视图')
+    const showHeader =
+      hasExplicitTitle || Boolean(result.summary) || Boolean(actionsNode) || streaming
+
+    // 纯追问胶囊条且无标题/操作时直接零边框融入正文
+    if (isPureChipsRoot && !hasExplicitTitle && !result.summary && !actionsNode) {
+      return (
+        <div
+          className={cn('@container group/genui min-w-0', className)}
+          data-gen-ui-chrome="minimal"
+          data-gen-ui-streaming={streaming ? 'true' : undefined}
+          data-testid="gen-ui-card"
+          data-present-id={result.id}
+        >
+          {streamingDot ? <div className="mb-1 flex items-center">{streamingDot}</div> : null}
+          <div className="min-w-0" inert={streaming || undefined} aria-busy={streaming || undefined}>
+            {body}
+          </div>
+        </div>
+      )
+    }
+
+    const headerRow = showHeader ? (
+      <div
+        className={cn(
+          'flex min-w-0 items-center justify-between gap-2',
+          isSelfFramedRoot ? 'px-0.5 pb-1.5' : 'pb-2',
+        )}
+      >
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          {hasExplicitTitle ? (
+            <h4 className="truncate text-xs font-semibold tracking-tight text-foreground/90">
+              {result.title}
+            </h4>
+          ) : null}
+          {result.summary ? (
+            <span className="truncate text-[11px] text-muted-foreground">
+              {hasExplicitTitle ? `· ${result.summary}` : result.summary}
+            </span>
+          ) : null}
+          {streamingDot}
+        </div>
+        {actionsNode}
+      </div>
+    ) : null
+
+    // 根组件本身已带边框/底色时，不再套第二层卡片壳，彻底消除双边框套娃
+    if (isSelfFramedRoot) {
+      return (
+        <div
+          className={cn('@container group/genui min-w-0 animate-result-card-in', className)}
+          data-gen-ui-chrome="minimal"
+          data-gen-ui-streaming={streaming ? 'true' : undefined}
+          data-testid="gen-ui-card"
+          data-present-id={result.id}
+        >
+          {headerRow}
+          <div className="min-w-0" inert={streaming || undefined} aria-busy={streaming || undefined}>
+            {body}
+          </div>
+        </div>
+      )
+    }
+
+    return (
+      <div
+        className={cn(
+          '@container group/genui min-w-0 rounded-xl border border-border/45 bg-card/50 px-3 py-2.5 animate-result-card-in',
+          className,
+        )}
+        data-gen-ui-chrome="minimal"
+        data-gen-ui-streaming={streaming ? 'true' : undefined}
+        data-testid="gen-ui-card"
+        data-present-id={result.id}
+      >
+        {headerRow}
+        <div
+          className="min-w-0 space-y-2"
+          inert={streaming || undefined}
+          aria-busy={streaming || undefined}
+        >
+          {body}
+        </div>
       </div>
     )
   }
 
   return (
     <div
-      className={cn('@container', resultCardClassName(className))}
+      className={cn('@container group/genui', resultCardClassName(className))}
+      data-gen-ui-chrome="card"
       data-testid="gen-ui-card"
       data-present-id={result.id}
       data-gen-ui-streaming={streaming ? 'true' : undefined}
@@ -584,34 +756,14 @@ export function GenUiCard({
               <LayoutGrid className="size-3.5" />
             </div>
             <div className="min-w-0 flex-1">
-              <h4 className="truncate text-xs font-semibold tracking-tight text-foreground">{result.title}</h4>
-              <p className={RESULT_CARD_SUMMARY}>
-                {result.summary
-                  ? result.summary
-                  : streaming
-                    ? `正在生成 · 已就绪 ${elementCount} 个组件`
-                    : `交互视图 · ${elementCount} 个组件`}
-              </p>
+              <div className="flex min-w-0 items-center gap-1.5">
+                <h4 className="truncate text-xs font-semibold tracking-tight text-foreground">{result.title}</h4>
+                {streamingDot}
+              </div>
+              {result.summary ? <p className={RESULT_CARD_SUMMARY}>{result.summary}</p> : null}
             </div>
           </div>
-          {renderHeaderActions || onOpenInPane ? (
-            <div className="flex shrink-0 items-center gap-1">
-              {renderHeaderActions ? renderHeaderActions({ result, state, resolvedState }) : null}
-              {onOpenInPane ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  className="h-6 shrink-0 gap-1 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
-                  onClick={() => onOpenInPane(result)}
-                  title="在独立面板打开"
-                >
-                  <PanelRightOpen className="size-3" />
-                  <span>展开面板</span>
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
+          {actionsNode}
         </div>
       </div>
       <div

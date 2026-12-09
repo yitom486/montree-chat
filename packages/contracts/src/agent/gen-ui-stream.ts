@@ -1,11 +1,13 @@
 import {
   FORBIDDEN_GEN_UI_KEYS,
+  GEN_UI_CHROME_MODES,
   GEN_UI_MAX_EXPR_CHARS,
   GEN_UI_MAX_ID_CHARS,
   flattenGenUiElementIntoMap,
   isPlainGenUiObject,
   normalizeGenUiSpec,
   sanitizeGenUiRecord,
+  type GenUiChrome,
   type GenUiDiagnostic,
   type GenUiElement,
   type GenUiSpec,
@@ -23,6 +25,7 @@ export interface GenUiStreamResult {
   spec: GenUiSpec | null
   title: string
   summary?: string
+  chrome?: GenUiChrome
   submitLabel?: string
   elementCount: number
   appliedLines: number
@@ -44,15 +47,27 @@ function tryParseJsonObject(text: string): Record<string, unknown> | null {
   }
 }
 
+function parseChrome(value: unknown): GenUiChrome | undefined {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  return (GEN_UI_CHROME_MODES as readonly string[]).includes(trimmed)
+    ? (trimmed as GenUiChrome)
+    : undefined
+}
+
 function applyMetaFields(
   meta: Record<string, unknown>,
-  acc: { title: string; summary?: string; submitLabel?: string; explicitRoot?: string },
+  acc: { title: string; summary?: string; chrome?: GenUiChrome; submitLabel?: string; explicitRoot?: string },
 ) {
   if (typeof meta.title === 'string' && meta.title.trim()) {
     acc.title = meta.title.trim().slice(0, PRESENT_MAX_TITLE_CHARS)
   }
   if (typeof meta.summary === 'string' && meta.summary.trim()) {
     acc.summary = meta.summary.trim().slice(0, PRESENT_MAX_TEXT_CHARS)
+  }
+  const chrome = parseChrome(meta.chrome)
+  if (chrome !== undefined) {
+    acc.chrome = chrome
   }
   if (typeof meta.submitLabel === 'string' && meta.submitLabel.trim()) {
     acc.submitLabel = meta.submitLabel.trim().slice(0, PRESENT_MAX_TITLE_CHARS)
@@ -112,7 +127,7 @@ export function parseGenUiStream(
         isPlainGenUiObject(whole.spec) ||
         (closed && typeof whole.type === 'string'))
     ) {
-      const acc: { title: string; summary?: string; submitLabel?: string; explicitRoot?: string } = {
+      const acc: { title: string; summary?: string; chrome?: GenUiChrome; submitLabel?: string; explicitRoot?: string } = {
         title: defaultTitle,
       }
       applyMetaFields(whole, acc)
@@ -123,6 +138,7 @@ export function parseGenUiStream(
           spec: null,
           title: acc.title,
           ...(acc.summary !== undefined ? { summary: acc.summary } : {}),
+          ...(acc.chrome !== undefined ? { chrome: acc.chrome } : {}),
           ...(acc.submitLabel !== undefined ? { submitLabel: acc.submitLabel } : {}),
           elementCount: 0,
           appliedLines: 1,
@@ -134,6 +150,7 @@ export function parseGenUiStream(
         spec: normalized.value,
         title: acc.title,
         ...(acc.summary !== undefined ? { summary: acc.summary } : {}),
+        ...(acc.chrome !== undefined ? { chrome: acc.chrome } : {}),
         ...(acc.submitLabel !== undefined ? { submitLabel: acc.submitLabel } : {}),
         elementCount: Object.keys(normalized.value.elements).length,
         appliedLines: 1,
@@ -149,7 +166,7 @@ export function parseGenUiStream(
     ? rawLines
     : rawLines.filter((line) => line.endsWith('\n'))
 
-  const acc: { title: string; summary?: string; submitLabel?: string; explicitRoot?: string } = {
+  const acc: { title: string; summary?: string; chrome?: GenUiChrome; submitLabel?: string; explicitRoot?: string } = {
     title: defaultTitle,
   }
   const elements: Record<string, GenUiElement> = {}
@@ -202,6 +219,7 @@ export function parseGenUiStream(
         parsed.id === undefined &&
         (parsed.title !== undefined ||
           parsed.summary !== undefined ||
+          parsed.chrome !== undefined ||
           parsed.submitLabel !== undefined ||
           parsed.root !== undefined))
     ) {
@@ -306,6 +324,7 @@ export function parseGenUiStream(
       spec: null,
       title: acc.title,
       ...(acc.summary !== undefined ? { summary: acc.summary } : {}),
+      ...(acc.chrome !== undefined ? { chrome: acc.chrome } : {}),
       ...(acc.submitLabel !== undefined ? { submitLabel: acc.submitLabel } : {}),
       elementCount: 0,
       appliedLines,
@@ -314,11 +333,47 @@ export function parseGenUiStream(
     }
   }
 
+  // 统计未被任何容器 children 引用的顶层元素，支持免写 root/id/children 的极简顺序 JSONL 流式写法
+  const referencedChildren = new Set<string>()
+  for (const el of Object.values(elements)) {
+    if (!el.children) continue
+    for (const cid of el.children) referencedChildren.add(cid)
+  }
+  const topLevelIds = elementKeys.filter((id) => !referencedChildren.has(id))
+
+  const wrapTopLevelInStack = (ids: string[]): string => {
+    let syntheticRoot = '__gen_ui_root'
+    let suffix = 1
+    while (elements[syntheticRoot]) {
+      syntheticRoot = `__gen_ui_root_${suffix}`
+      suffix += 1
+    }
+    elements[syntheticRoot] = {
+      type: 'Stack',
+      props: { direction: 'vertical', gap: 'sm' },
+      children: ids,
+    }
+    return syntheticRoot
+  }
+
   let resolvedRoot: string | undefined
   if (acc.explicitRoot) {
-    resolvedRoot = elements[acc.explicitRoot] ? acc.explicitRoot : undefined
-  } else if (elements.root) {
+    if (elements[acc.explicitRoot]) {
+      resolvedRoot = acc.explicitRoot
+    } else if (closed && topLevelIds.length > 0) {
+      // 闭合时显式 root 行写坏/缺失，但其余元素合法：自动兜底救回整卡而非直接报错
+      diagnostics.push({
+        path: 'root',
+        message: `指定的根元素 "${acc.explicitRoot}" 缺失，已自动回退组合其余有效元素`,
+      })
+      resolvedRoot = topLevelIds.length === 1 ? topLevelIds[0] : wrapTopLevelInStack(topLevelIds)
+    }
+  } else if (elements.root && (topLevelIds.length <= 1 || Boolean(elements.root.children?.length))) {
     resolvedRoot = 'root'
+  } else if (topLevelIds.length === 1) {
+    resolvedRoot = topLevelIds[0]
+  } else if (topLevelIds.length > 1) {
+    resolvedRoot = wrapTopLevelInStack(topLevelIds)
   } else {
     resolvedRoot = elementKeys[0]
   }
@@ -334,6 +389,7 @@ export function parseGenUiStream(
       spec: null,
       title: acc.title,
       ...(acc.summary !== undefined ? { summary: acc.summary } : {}),
+      ...(acc.chrome !== undefined ? { chrome: acc.chrome } : {}),
       ...(acc.submitLabel !== undefined ? { submitLabel: acc.submitLabel } : {}),
       elementCount: elementKeys.length,
       appliedLines,
@@ -354,6 +410,7 @@ export function parseGenUiStream(
       spec: null,
       title: acc.title,
       ...(acc.summary !== undefined ? { summary: acc.summary } : {}),
+      ...(acc.chrome !== undefined ? { chrome: acc.chrome } : {}),
       ...(acc.submitLabel !== undefined ? { submitLabel: acc.submitLabel } : {}),
       elementCount: elementKeys.length,
       appliedLines,
@@ -366,6 +423,7 @@ export function parseGenUiStream(
     spec: normalized.value,
     title: acc.title,
     ...(acc.summary !== undefined ? { summary: acc.summary } : {}),
+    ...(acc.chrome !== undefined ? { chrome: acc.chrome } : {}),
     ...(acc.submitLabel !== undefined ? { submitLabel: acc.submitLabel } : {}),
     elementCount: Object.keys(normalized.value.elements).length,
     appliedLines,
@@ -386,6 +444,7 @@ export function toInlinePresentGenUi(
     id: cardId,
     title: parsed.title,
     ...(parsed.summary !== undefined ? { summary: parsed.summary } : {}),
+    ...(parsed.chrome !== undefined ? { chrome: parsed.chrome } : {}),
     spec: parsed.spec,
     ...(parsed.submitLabel !== undefined ? { submitLabel: parsed.submitLabel } : {}),
   }

@@ -1,5 +1,5 @@
 import type { ComponentType, ReactNode } from 'react'
-import type { GenUiSpec, PresentGenUi } from '@yitom/contracts'
+import type { GenUiChrome, GenUiSpec, PresentGenUi } from '@yitom/contracts'
 import type { GenerativeSubmitPayload } from '@yitom/chat-core'
 
 export type GenUiState = Record<string, unknown>
@@ -88,7 +88,9 @@ export interface GenUiCardProps {
   onOpenInPane?: (result: PresentGenUi) => void
   /** 可选：Mermaid 图解渲染槽（缺省读取 ChatUiContext.renderMermaid） */
   renderMermaid?: (source: string) => ReactNode
-  /** 可选：无外层卡片头/边框的轻量嵌入模式（默认 false；为 true 时不渲染顶部标题栏与外框，且默认关闭放大弹层） */
+  /** 可选：外壳模式（card=完整卡片头，minimal=单行轻标题+去双边框+hover动作，bare=无框纯嵌入；优先级高于 result.chrome） */
+  chrome?: GenUiChrome
+  /** 可选：无外层卡片头/边框的轻量嵌入模式（默认 false；为 true 时等同 chrome="bare"，且默认关闭放大弹层） */
   bare?: boolean
   /** 可选：是否启用「放大查看」弹层（默认 `!bare`；传 `false` 可跳过 `ArtifactZoomSurface`/`createPortal`，兼容 SSR 与原生 HWND 场景） */
   zoomable?: boolean
@@ -99,6 +101,13 @@ export function collectInitialGenUiState(spec: GenUiSpec): GenUiState {
   const next: GenUiState = { ...(spec.state ?? {}) }
   for (const el of Object.values(spec.elements)) {
     const p = el.props ?? {}
+    if (el.type === 'ActionChips') {
+      const stateKey = typeof p.stateKey === 'string' && p.stateKey.trim() ? p.stateKey.trim() : ''
+      if (stateKey && !(stateKey in next) && typeof p.defaultValue === 'string') {
+        next[stateKey] = p.defaultValue
+      }
+      continue
+    }
     const id = typeof p.id === 'string' && p.id.trim() ? p.id.trim() : ''
     if (!id || id in next) continue
     if (el.type === 'Select') {

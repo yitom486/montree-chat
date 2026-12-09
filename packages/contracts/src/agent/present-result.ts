@@ -37,8 +37,10 @@ import {
 import {
   applyGenUiPatch,
   FORBIDDEN_GEN_UI_KEYS,
+  GEN_UI_CHROME_MODES,
   normalizeGenUiSpec,
   sanitizeGenUiRecord,
+  type GenUiChrome,
   type GenUiPatch,
   type GenUiSpec,
 } from './gen-ui.js'
@@ -127,7 +129,17 @@ export interface PresentReactArtifact extends PresentResultBase {
 export interface PresentGenUi extends PresentResultBase {
   kind: 'gen-ui'
   spec: GenUiSpec
+  /** 可选外壳风格：minimal 轻壳、bare 无框嵌入、card 完整卡片头（缺省由渲染器决定） */
+  chrome?: GenUiChrome
   submitLabel?: string
+}
+
+function asOptionalGenUiChrome(value: unknown): GenUiChrome | undefined {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  return (GEN_UI_CHROME_MODES as readonly string[]).includes(trimmed)
+    ? (trimmed as GenUiChrome)
+    : undefined
 }
 
 export type MontreePresentResult =
@@ -313,11 +325,13 @@ export function parsePresentResult(value: unknown): MontreePresentResult | null 
   if (input.kind === 'gen-ui') {
     const normalized = normalizeGenUiSpec(input.spec)
     if (!normalized.ok) return null
+    const chrome = asOptionalGenUiChrome(input.chrome)
     const submitLabel = asOptionalText(input.submitLabel, PRESENT_MAX_TITLE_CHARS)
     return {
       ...base,
       kind: 'gen-ui',
       spec: normalized.value,
+      ...(chrome !== undefined ? { chrome } : {}),
       ...(submitLabel !== undefined ? { submitLabel } : {}),
     }
   }
@@ -372,6 +386,7 @@ export function buildGenUiPresentResult(
   const title = asTrimmedString(args.title, PRESENT_MAX_TITLE_CHARS)
   if (!title) return { ok: false, error: 'title 不能为空且不超过 200 字' }
   const summary = asOptionalText(args.summary, PRESENT_MAX_TEXT_CHARS)
+  const chrome = asOptionalGenUiChrome(args.chrome)
   const submitLabel = asOptionalText(args.submitLabel, PRESENT_MAX_TITLE_CHARS)
 
   let explicitTargetId: string | undefined
@@ -410,6 +425,7 @@ export function buildGenUiPresentResult(
   const canonical = JSON.stringify({
     title,
     summary: summary ?? null,
+    ...(chrome !== undefined ? { chrome } : {}),
     spec: normalized.value,
     submitLabel: submitLabel ?? null,
   })
@@ -419,6 +435,7 @@ export function buildGenUiPresentResult(
     id: explicitTargetId ?? presentResultId('gen-ui', canonical),
     title,
     ...(summary !== undefined ? { summary } : {}),
+    ...(chrome !== undefined ? { chrome } : {}),
     spec: normalized.value,
     ...(submitLabel !== undefined ? { submitLabel } : {}),
   }
@@ -446,6 +463,12 @@ export function parseGenUiPatchEnvelope(value: unknown): PresentGenUiPatchEnvelo
     patch.summary = null
   } else if (typeof rawPatch.summary === 'string') {
     patch.summary = rawPatch.summary.trim() ? rawPatch.summary.trim().slice(0, PRESENT_MAX_TEXT_CHARS) : null
+  }
+  if (rawPatch.chrome === null) {
+    patch.chrome = null
+  } else {
+    const parsedChrome = asOptionalGenUiChrome(rawPatch.chrome)
+    if (parsedChrome !== undefined) patch.chrome = parsedChrome
   }
   if (rawPatch.submitLabel === null) {
     patch.submitLabel = null
@@ -526,12 +549,18 @@ export function applyPresentGenUiPatch(
           : undefined
         : base.submitLabel
 
+  const nextChrome =
+    patchObj.chrome === null
+      ? undefined
+      : asOptionalGenUiChrome(patchObj.chrome) ?? base.chrome
+
   const updated: PresentGenUi = {
     schemaVersion: PRESENT_SCHEMA_VERSION,
     kind: 'gen-ui',
     id: base.id,
     title: nextTitle,
     ...(nextSummary !== undefined ? { summary: nextSummary } : {}),
+    ...(nextChrome !== undefined ? { chrome: nextChrome } : {}),
     spec: specRes.value,
     ...(nextSubmitLabel !== undefined ? { submitLabel: nextSubmitLabel } : {}),
   }

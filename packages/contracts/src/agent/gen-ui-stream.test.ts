@@ -78,4 +78,46 @@ describe('parseGenUiStream', () => {
     expect(res.spec).toBeNull()
     expect(res.failed).toBe(true)
   })
+
+  it('auto-wraps sequential ID-free JSONL elements in an implicit Stack and propagates meta.chrome', () => {
+    const raw = [
+      '{"meta":{"title":"复利倍增","chrome":"minimal"}}',
+      '{"state":{"rate":8},"computed":{"years":"round(72 / rate)"}}',
+      '{"type":"Slider","props":{"id":"rate","label":"年化","min":1,"max":20}}',
+      '{"type":"Metric","props":{"label":"翻倍年数","value":"{{years}} 年"}}',
+      '',
+    ].join('\n')
+
+    const streamingRes = parseGenUiStream(raw, { closed: false })
+    expect(streamingRes.failed).toBe(false)
+    expect(streamingRes.chrome).toBe('minimal')
+    expect(streamingRes.spec?.root).toBe('__gen_ui_root')
+    const rootEl = streamingRes.spec?.elements.__gen_ui_root
+    expect(rootEl?.type).toBe('Stack')
+    expect(rootEl?.children).toHaveLength(2)
+
+    const present = toInlinePresentGenUi('inline-shorthand', streamingRes)
+    expect(present?.chrome).toBe('minimal')
+  })
+
+  it('recovers gracefully when explicit root line is broken/missing on close', () => {
+    const raw = [
+      '{"meta":{"title":"容错恢复","root":"missing_root"}}',
+      '{broken root line',
+      '{"id":"m1","type":"Metric","props":{"label":"A","value":"1"}}',
+      '{"id":"m2","type":"Metric","props":{"label":"B","value":"2"}}',
+    ].join('\n')
+
+    // 未闭合前继续等待缺失的显式 root
+    const openRes = parseGenUiStream(`${raw}\n`, { closed: false })
+    expect(openRes.spec).toBeNull()
+    expect(openRes.failed).toBe(false)
+
+    // 闭合后自动用隐式 Stack 救回有效元素
+    const closedRes = parseGenUiStream(raw, { closed: true })
+    expect(closedRes.failed).toBe(false)
+    expect(closedRes.spec?.elements[closedRes.spec.root]?.type).toBe('Stack')
+    expect(closedRes.spec?.elements[closedRes.spec.root]?.children).toEqual(['m1', 'm2'])
+    expect(closedRes.diagnostics.some((d) => d.path === 'root')).toBe(true)
+  })
 })

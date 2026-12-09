@@ -190,15 +190,15 @@ describe('gen-ui contract & tolerant validation', () => {
     ])
     expect(toolDesc).toContain('ReaderHighlight({ quote, chapter })')
     expect(toolDesc).toContain('Text({ content, customTone? })')
-    expect(toolDesc).toContain('可用组件目录（共 32 种）')
+    expect(toolDesc).toContain('可用组件目录（共 33 种）')
     expect(toolDesc).not.toContain('请围绕当前问题自由设计')
 
     const inlinePrompt = buildGenUiInlinePrompt()
     expect(inlinePrompt).toContain('```gen-ui')
-    expect(inlinePrompt).toContain('可用组件目录（共 31 种）')
+    expect(inlinePrompt).toContain('可用组件目录（共 32 种）')
   })
 
-  it('normalizes Math, Segmented, Tree, and Quiz aliases and lists 31 builtins + 14 chart types', () => {
+  it('normalizes Math, Segmented, Tree, and Quiz aliases and lists 32 builtins + 14 chart types', () => {
     const res = normalizeGenUiSpec({
       root: 'root',
       elements: {
@@ -231,11 +231,11 @@ describe('gen-ui contract & tolerant validation', () => {
     ])
 
     const desc = buildGenUiToolDescription()
-    expect(desc).toContain('共 31 种')
+    expect(desc).toContain('共 32 种')
     for (const chartType of ['stackedBar', 'horizontalBar', 'radar', 'scatter', 'heatmap', 'funnel', 'gauge', 'waterfall', 'treemap']) {
       expect(desc).toContain(chartType)
     }
-    for (const comp of ['Math', 'Compare', 'Matrix', 'Tree', 'Segmented', 'Quiz']) {
+    for (const comp of ['Math', 'Compare', 'Matrix', 'Tree', 'Segmented', 'Quiz', 'ActionChips']) {
       expect(desc).toContain(comp)
     }
   })

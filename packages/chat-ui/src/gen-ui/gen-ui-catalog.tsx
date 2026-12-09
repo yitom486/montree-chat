@@ -22,6 +22,7 @@ import {
   TimelineComp,
 } from './gen-ui-display-components.js'
 import {
+  ActionChipsComp,
   ButtonComp,
   ChecklistComp,
   InputComp,
@@ -71,4 +72,5 @@ export const DEFAULT_GEN_UI_CATALOG: GenUiCatalog = {
   Checklist: ChecklistComp,
   Quiz: QuizComp,
   Button: ButtonComp,
+  ActionChips: ActionChipsComp,
 }

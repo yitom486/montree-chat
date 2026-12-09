@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, Copy, Loader2, RotateCcw, Send, Wrench } from 'lucide-react'
+import { ArrowUpRight, Check, Copy, Loader2, RotateCcw, Send, Wrench } from 'lucide-react'
 import { Button } from '../primitives/button.js'
 import { cn } from '../primitives/cn.js'
-import { num, str } from './gen-ui-helpers.js'
+import { num, rStr, str } from './gen-ui-helpers.js'
 import type { GenUiComponentProps } from './gen-ui-types.js'
 
 export function SwitchComp({ id: elId, props, runtime }: GenUiComponentProps) {
@@ -362,5 +362,96 @@ export function ButtonComp({ id, props, runtime }: GenUiComponentProps) {
               : feedback ?? label}
       </span>
     </Button>
+  )
+}
+
+/** 横向追问 / 快捷视角切换胶囊条：带 stateKey 时切换本地 state（0ms），否则点击直接发送追问。 */
+export function ActionChipsComp({ id, props, runtime }: GenUiComponentProps) {
+  const scope = runtime.resolvedState
+  const label = rStr(props.label, scope)
+  const stateKey = str(props.stateKey)
+  const rawItems = Array.isArray(props.items)
+    ? props.items
+    : Array.isArray(props.options)
+      ? props.options
+      : []
+
+  const items = rawItems
+    .map((entry, idx) => {
+      if (typeof entry === 'string') {
+        const text = rStr(entry, scope)
+        return text ? { key: String(idx), label: text, prompt: text, value: text, badge: '', tone: 'neutral' } : null
+      }
+      if (!entry || typeof entry !== 'object') return null
+      const row = entry as Record<string, unknown>
+      const itemLabel = rStr(row.label ?? row.title ?? row.text, scope)
+      if (!itemLabel) return null
+      const prompt = rStr(row.prompt, scope) || itemLabel
+      const value = rStr(row.value, scope) || itemLabel
+      const badge = rStr(row.badge, scope)
+      const tone = str(row.tone, 'neutral')
+      return { key: str(row.id, String(idx)), label: itemLabel, prompt, value, badge, tone }
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null)
+
+  if (items.length === 0) return null
+
+  const currentVal = stateKey ? str(runtime.state[stateKey]) : ''
+  const isPromptMode = !stateKey
+
+  return (
+    <div className="min-w-0 space-y-1.5" data-testid="gen-ui-action-chips">
+      {label ? (
+        <p className="text-[11px] font-medium text-muted-foreground">{label}</p>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {items.map((item, idx) => {
+          const chipId = `${id}-chip-${idx}`
+          const active = !isPromptMode && currentVal === item.value
+          const isThisSubmitting = isPromptMode && runtime.submitting && runtime.submittingButtonId === chipId
+          const isDisabled = Boolean(runtime.streaming) || (isPromptMode && runtime.disabled)
+
+          return (
+            <button
+              key={item.key}
+              type="button"
+              disabled={isDisabled}
+              aria-pressed={!isPromptMode ? active : undefined}
+              data-testid="gen-ui-action-chip"
+              onClick={() => {
+                if (runtime.streaming) return
+                if (!isPromptMode) {
+                  runtime.setField(stateKey, item.value)
+                  return
+                }
+                runtime.submit({ prompt: item.prompt }, item.label, chipId)
+              }}
+              className={cn(
+                'inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-[11.5px] font-medium leading-tight transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
+                active
+                  ? 'border-primary/50 bg-primary/10 text-primary'
+                  : item.tone === 'primary'
+                    ? 'border-primary/35 bg-primary/5 text-primary hover:bg-primary/10'
+                    : 'border-border/60 bg-background/80 text-foreground/90 hover:border-primary/40 hover:bg-primary/5 hover:text-primary',
+              )}
+            >
+              <span>{item.label}</span>
+              {item.badge ? (
+                <span className="rounded-full bg-muted/80 px-1.5 py-px text-[10px] font-normal text-muted-foreground">
+                  {item.badge}
+                </span>
+              ) : null}
+              {isPromptMode ? (
+                isThisSubmitting ? (
+                  <Loader2 className="size-3 shrink-0 animate-spin motion-reduce:animate-none" />
+                ) : (
+                  <ArrowUpRight className="size-3 shrink-0 opacity-60" />
+                )
+              ) : null}
+            </button>
+          )
+        })}
+      </div>
+    </div>
   )
 }

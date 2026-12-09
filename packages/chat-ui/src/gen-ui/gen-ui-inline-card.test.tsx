@@ -219,4 +219,69 @@ describe('InlineGenUiCard', () => {
       }),
     )
   })
+
+  it('defaults inline cards to minimal chrome and supports ActionChips in both state-switch and follow-up prompt modes', async () => {
+    const onSubmit = vi.fn()
+    const raw = [
+      '{"meta":{"title":"快速视角"}}',
+      '{"state":{"mode":"intuition"}}',
+      '{"type":"ActionChips","props":{"label":"视角","stateKey":"mode","items":[{"label":"直觉","value":"intuition"},{"label":"公式","value":"math"}]}}',
+      '{"type":"Text","props":{"content":"当前模式：{{mode}}"}}',
+      '{"type":"ActionChips","props":{"items":[{"label":"举个生活中的例子"}]}}',
+    ].join('\n')
+
+    act(() => {
+      root.render(
+        createElement(InlineGenUiCard, {
+          cardId: 'inline-chips-1',
+          raw,
+          closed: true,
+          streaming: false,
+          threadId: 'th-chips',
+          onSubmit,
+        }),
+      )
+    })
+
+    const card = container.querySelector('[data-testid="gen-ui-card"]')
+    expect(card?.getAttribute('data-gen-ui-chrome')).toBe('minimal')
+    expect(container.textContent).toContain('当前模式：intuition')
+
+    const chips = container.querySelectorAll<HTMLButtonElement>('[data-testid="gen-ui-action-chip"]')
+    expect(chips).toHaveLength(3)
+
+    // 1. stateKey 模式：0ms 切换本地状态，不触发 submit
+    act(() => {
+      chips[1]?.click()
+    })
+    expect(container.textContent).toContain('当前模式：math')
+    expect(chips[1]?.getAttribute('aria-pressed')).toBe('true')
+    expect(onSubmit).not.toHaveBeenCalled()
+
+    // 2. 追问胶囊模式（无其他表单态时应以自然语句呈现）
+    const barePromptRaw = '{"type":"ActionChips","props":{"items":[{"label":"举个生活中的例子"}]}}'
+    act(() => {
+      root.render(
+        createElement(InlineGenUiCard, {
+          cardId: 'inline-chips-2',
+          raw: barePromptRaw,
+          closed: true,
+          streaming: false,
+          threadId: 'th-chips',
+          onSubmit,
+        }),
+      )
+    })
+    const followUpChip = container.querySelector<HTMLButtonElement>('[data-testid="gen-ui-action-chip"]')
+    await act(async () => {
+      followUpChip?.click()
+      await Promise.resolve()
+    })
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        displayText: '举个生活中的例子',
+        promptText: '举个生活中的例子',
+      }),
+    )
+  })
 })
