@@ -2,6 +2,12 @@
 
 记录 montree-chat 各包（`@yitom/*`，五包锁步发布）的主要变更。
 
+## [0.4.3] - 2026-12-10
+
+- **修复配额徽章对 `status === 'ok'` 纯用量文案误报「配额异常」**：
+  - `@yitom/chat-ui`：`resolveQuotaBadgeSummary` 显式将 `unauthorized` 归入告警状态，并对 `status === 'ok'` 且仅有说明性 `message`（如 OpenCode 本地用量统计）的情况返回中性「用量」徽章，不再误标黄色警告。
+  - 五个 SDK 包锁步发布为 `0.4.3`。
+
 ## [0.4.2] - 2026-12-10
 
 - **GenUI 流式解析支持多行 JSON 与字符串换行容错，并移除自框 `Grid` 外壳**：
