@@ -862,7 +862,7 @@ export function buildGenUiInlinePrompt(
 ): string {
   const entries = mergeCatalogMeta(extraComponents)
   return [
-    '正文内联流式 GenUI 协议：在回答正文中使用 ```gen-ui 围栏按行输出 JSONL 指令，前端会边流式输出边渐进渲染（普通解释段落请写在卡片外 Markdown，卡片只放结构化视图/交互控件）：',
+    '正文内联流式 GenUI 协议：在回答正文中使用 ```gen-ui 围栏输出 JSONL 指令（支持单行或自然缩进的多行 JSON 对象，长 SvgVisual / 嵌套 Grid 可直接换行书写，前端边流式边渐进渲染；普通解释段落请写在卡片外 Markdown，卡片只放结构化视图/交互控件）：',
     '- 元信息行（可选）：`{"meta":{"title":"标题","summary":"可选摘要","chrome":"minimal|bare|card"}}`（内联默认 minimal 轻壳；纯胶囊条或极简微卡可用 bare 无壳）',
     '- 状态与公式行（可选）：`{"state":{"rate":8},"computed":{"years":"round(72 / rate)"}}`',
     '- 极简顺序元素行（推荐，免写 root/id/children，自动按顺序垂直排布）：`{"type":"Slider","props":{"id":"rate","label":"年化","min":1,"max":20}}`、`{"type":"Metric","props":{"label":"翻倍年数","value":"{{years}} 年"}}`',

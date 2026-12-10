@@ -231,4 +231,57 @@ describe('SvgVisual, Checklist progress, Card editorial & Stepper self-framed re
     // SELF_FRAMED_GEN_UI_TYPES 命中时外层不套圆角边框底色
     expect(rootCard?.className).not.toContain('rounded-xl border')
   })
+
+  it('omits outer minimal border for Grid when all direct children are self-framed, and keeps it for unframed children or card chrome', () => {
+    const framedGrid: PresentGenUi = {
+      schemaVersion: 1,
+      kind: 'gen-ui',
+      id: 'grid-framed',
+      title: '概念宫格',
+      chrome: 'minimal',
+      spec: {
+        root: 'g',
+        elements: {
+          g: { type: 'Grid', props: { columns: 2 }, children: ['c1', 'm1'] },
+          c1: { type: 'Card', props: { eyebrow: '01', title: '概念卡', description: '说明' } },
+          m1: { type: 'Metric', props: { label: '吞吐', value: '99.9%' } },
+        },
+      },
+    }
+    const { container: framedContainer } = mountCard(framedGrid)
+    const framedRoot = framedContainer.querySelector('[data-testid="gen-ui-card"]')
+    expect(framedRoot?.getAttribute('data-gen-ui-chrome')).toBe('minimal')
+    expect(framedRoot?.className).not.toContain('rounded-xl border')
+    expect(framedContainer.querySelector('[data-testid="gen-ui-card-block"]')).not.toBeNull()
+    expect(framedContainer.querySelector('[data-testid="gen-ui-metric"]')).not.toBeNull()
+
+    const mixedGrid: PresentGenUi = {
+      schemaVersion: 1,
+      kind: 'gen-ui',
+      id: 'grid-mixed',
+      title: '混合宫格',
+      chrome: 'minimal',
+      spec: {
+        root: 'g',
+        elements: {
+          g: { type: 'Grid', props: { columns: 2 }, children: ['c1', 't1'] },
+          c1: { type: 'Card', props: { title: '概念卡' } },
+          t1: { type: 'Text', props: { content: '无外框纯文本' } },
+        },
+      },
+    }
+    const { container: mixedContainer } = mountCard(mixedGrid)
+    const mixedRoot = mixedContainer.querySelector('[data-testid="gen-ui-card"]')
+    expect(mixedRoot?.className).toContain('rounded-xl border')
+
+    const explicitCardGrid: PresentGenUi = {
+      ...framedGrid,
+      id: 'grid-explicit-card',
+      chrome: 'card',
+    }
+    const { container: cardContainer } = mountCard(explicitCardGrid)
+    const explicitRoot = cardContainer.querySelector('[data-testid="gen-ui-card"]')
+    expect(explicitRoot?.getAttribute('data-gen-ui-chrome')).toBe('card')
+    expect(explicitRoot?.className).toContain('rounded-xl border')
+  })
 })

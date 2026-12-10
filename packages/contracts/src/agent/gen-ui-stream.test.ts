@@ -140,4 +140,84 @@ describe('parseGenUiStream', () => {
     const gridId = rootEl?.children?.[0]
     expect(gridId ? res.spec?.elements[gridId]?.children : []).toHaveLength(2)
   })
+
+  it('parses brace-balanced multi-line JSON objects and literal newlines inside SvgVisual strings incrementally', () => {
+    const partial = [
+      '{"meta":{"title":"多行架构图解"}}',
+      '{"state":{"pct":65},"computed":{"w":"pct * 2"}}',
+      '{',
+      '  "type": "Grid",',
+      '  "props": { "columns": 2 },',
+      '  "children": [',
+      '    { "type": "Card", "props": { "eyebrow": "01", "title": "解析器" } },',
+      '    { "type": "Card", "props": { "eyebrow": "02", "title": "渲染层" } }',
+      '  ]',
+      '}',
+      '{',
+      '  "type": "SvgVisual",',
+      '  "props": {',
+      '    "title": "进度示意",',
+      '    "svg": "<svg viewBox=\'0 0 220 40\'>',
+      '      <rect x=\'0\' y=\'8\' width=\'{{w}}\' height=\'20\' fill=\'var(--chart-1)\'/>',
+    ].join('\n') + '\n'
+
+    // 尾部多行 SvgVisual 尚未闭合：前面已闭合的 Grid 先渲染，尾部静默等待无报错
+    const mid = parseGenUiStream(partial, { closed: false })
+    expect(mid.failed).toBe(false)
+    expect(mid.diagnostics).toEqual([])
+    expect(mid.spec).not.toBeNull()
+    expect(mid.spec?.elements[mid.spec.root]?.type).toBe('Grid')
+
+    // 尾部闭合后（即使围栏尚未闭合，只要最后一行带换行）：Grid + SvgVisual 一起生效，且字符串内原始换行被自动转义
+    const full =
+      partial +
+      [
+        '      <text x=\'8\' y=\'22\'>{{pct}}%</text>',
+        '    </svg>"',
+        '  }',
+        '}',
+        '',
+      ].join('\n')
+
+    const live = parseGenUiStream(full, { closed: false })
+    expect(live.failed).toBe(false)
+    expect(live.diagnostics).toEqual([])
+    const rootEl = live.spec?.elements[live.spec.root]
+    expect(rootEl?.type).toBe('Stack')
+    expect(rootEl?.children).toHaveLength(2)
+    const types = (rootEl?.children ?? []).map((cid) => live.spec?.elements[cid]?.type)
+    expect(types).toEqual(['Grid', 'SvgVisual'])
+    const svgId = rootEl?.children?.[1]
+    const svgProp = svgId ? live.spec?.elements[svgId]?.props?.svg : undefined
+    expect(typeof svgProp).toBe('string')
+    expect(svgProp).toContain('<rect')
+    expect(svgProp).toContain('{{pct}}%')
+  })
+
+  it('repairs literal newlines in standalone whole-JSON SvgVisual and rescues valid lines after an unclosed valid-prefix broken line on close', () => {
+    const standalone = `{
+  "title": "整块多行 SVG",
+  "type": "SvgVisual",
+  "props": {
+    "svg": "<svg viewBox='0 0 120 40'>
+      <rect x='2' y='2' width='116' height='36' rx='6'/>
+    </svg>"
+  }
+}`
+    const standaloneRes = parseGenUiStream(standalone, { closed: true })
+    expect(standaloneRes.failed).toBe(false)
+    expect(standaloneRes.title).toBe('整块多行 SVG')
+    expect(standaloneRes.spec?.elements[standaloneRes.spec.root]?.type).toBe('SvgVisual')
+
+    // 第 2 行虽以合法前缀 `{"` 开头却被截断未闭合：闭合时应仅跳过第 2 行，保留第 3 行有效元素
+    const brokenPrefix = [
+      '{"meta":{"title":"前缀坏行容错"}}',
+      '{"id":"bad","props":{"title":"unclosed',
+      '{"id":"ok","type":"Metric","props":{"label":"存活","value":"100%"}}',
+    ].join('\n')
+    const recovered = parseGenUiStream(brokenPrefix, { closed: true })
+    expect(recovered.failed).toBe(false)
+    expect(recovered.spec?.elements.ok?.type).toBe('Metric')
+    expect(recovered.diagnostics.some((d) => d.path === 'line:2')).toBe(true)
+  })
 })

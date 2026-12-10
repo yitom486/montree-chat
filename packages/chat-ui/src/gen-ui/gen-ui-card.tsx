@@ -235,6 +235,26 @@ const SELF_FRAMED_GEN_UI_TYPES = new Set([
 ])
 
 /**
+ * 判定根组件在 minimal 轻壳下是否已自带边框（免套外层卡片壳）：
+ * - 根本身属于 SELF_FRAMED_GEN_UI_TYPES；
+ * - 或根为 Grid 且所有直接子节点均已加载并属于 SELF_FRAMED_GEN_UI_TYPES（如多列 Card / Metric 宫格）。
+ */
+function isSelfFramedRootElement(
+  rootEl: GenUiElement | undefined,
+  elements: Record<string, GenUiElement>,
+): boolean {
+  if (!rootEl) return false
+  if (SELF_FRAMED_GEN_UI_TYPES.has(rootEl.type)) return true
+  if (rootEl.type === 'Grid' && rootEl.children && rootEl.children.length > 0) {
+    return rootEl.children.every((cid) => {
+      const child = elements[cid]
+      return Boolean(child && SELF_FRAMED_GEN_UI_TYPES.has(child.type))
+    })
+  }
+  return false
+}
+
+/**
  * 声明式扁平树 Generative UI 卡片（Track A）：
  * 零 eval、跨模型友好、支持 32 个内置组件 + 14 种零依赖 SVG 图表 + 宿主 `catalog` 扩展槽。
  */
@@ -560,7 +580,7 @@ export function GenUiCard({
 
   const elementCount = Object.keys(result.spec.elements).length
   const rootEl = result.spec.elements[result.spec.root]
-  const isSelfFramedRoot = Boolean(rootEl && SELF_FRAMED_GEN_UI_TYPES.has(rootEl.type))
+  const isSelfFramedRoot = isSelfFramedRootElement(rootEl, result.spec.elements)
   const isPureChipsRoot = rootEl?.type === 'ActionChips'
 
   const innerContent = (

@@ -38,13 +38,206 @@ export interface ParseGenUiStreamOptions {
   defaultTitle?: string
 }
 
+const MAX_MULTILINE_OBJECT_LINES = 400
+
+interface ExtractedJsonObjectRecord {
+  lineNo: number
+  value: Record<string, unknown>
+}
+
+type JsonSpanScanResult =
+  | { kind: 'balanced'; endIdx: number }
+  | { kind: 'incomplete' }
+  | { kind: 'invalid' }
+
+/**
+ * 将 JSON 字符串字面量内未转义的控制换行/制表符（\n / \r / \t）自动转义，
+ * 让模型多行书写 SvgVisual / Markdown / CodeBlock 字符串时无需手动压缩为单行。
+ */
+function escapeControlCharsInJsonStrings(text: string): string {
+  let inString = false
+  let escaped = false
+  let changed = false
+  let out = ''
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]!
+    if (inString) {
+      if (escaped) {
+        escaped = false
+        out += ch
+        continue
+      }
+      if (ch === '\\') {
+        escaped = true
+        out += ch
+        continue
+      }
+      if (ch === '"') {
+        inString = false
+        out += ch
+        continue
+      }
+      if (ch === '\n') {
+        changed = true
+        out += '\\n'
+        continue
+      }
+      if (ch === '\r') {
+        changed = true
+        out += '\\r'
+        continue
+      }
+      if (ch === '\t') {
+        changed = true
+        out += '\\t'
+        continue
+      }
+      out += ch
+    } else {
+      if (ch === '"') inString = true
+      out += ch
+    }
+  }
+  return changed ? out : text
+}
+
 function tryParseJsonObject(text: string): Record<string, unknown> | null {
   try {
-    const parsed = JSON.parse(text)
+    const parsed: unknown = JSON.parse(text)
     return isPlainGenUiObject(parsed) ? parsed : null
   } catch {
-    return null
+    const repaired = escapeControlCharsInJsonStrings(text)
+    if (repaired === text) return null
+    try {
+      const parsed: unknown = JSON.parse(repaired)
+      return isPlainGenUiObject(parsed) ? parsed : null
+    } catch {
+      return null
+    }
   }
+}
+
+/** 快速判断以 `{` 开头的首行是否有可能成为合法 JSON 对象起点（过滤 `{bad syntax` 等单行坏数据）。 */
+function canStartJsonObject(trimmedLine: string): boolean {
+  if (!trimmedLine.startsWith('{')) return false
+  for (let i = 1; i < trimmedLine.length; i += 1) {
+    const ch = trimmedLine[i]!
+    if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n') continue
+    return ch === '"' || ch === '}'
+  }
+  return true
+}
+
+function scanJsonObjectSpan(
+  lines: readonly string[],
+  startIdx: number,
+  maxLines: number,
+): JsonSpanScanResult {
+  let depth = 0
+  let inString = false
+  let escaped = false
+  const limit = Math.min(lines.length, startIdx + maxLines)
+
+  for (let endIdx = startIdx; endIdx < limit; endIdx += 1) {
+    const line = lines[endIdx]!
+    for (let i = 0; i < line.length; i += 1) {
+      const ch = line[i]!
+      if (inString) {
+        if (escaped) {
+          escaped = false
+        } else if (ch === '\\') {
+          escaped = true
+        } else if (ch === '"') {
+          inString = false
+        }
+        continue
+      }
+      if (ch === '"') {
+        inString = true
+      } else if (ch === '{') {
+        depth += 1
+      } else if (ch === '}') {
+        depth -= 1
+        if (depth < 0) return { kind: 'invalid' }
+      }
+    }
+    if (!inString && depth === 0) {
+      return { kind: 'balanced', endIdx }
+    }
+  }
+
+  return limit < lines.length ? { kind: 'invalid' } : { kind: 'incomplete' }
+}
+
+/**
+ * 从已完成的行切片中提取单行或大括号平衡的多行 JSON 对象：
+ * - 单行合法 JSON 直接走快路径；
+ * - 多行格式化对象及字符串内含原始换行（如多行 SvgVisual）按括号深度提取并自动修复字符串内控制换行；
+ * - 流式未闭合时静默等待尾部尚未闭合的多行对象；闭合或语法损坏时按首行回退跳过，不污染后续合法指令。
+ */
+function extractJsonObjectRecords(
+  completeLines: readonly string[],
+  closed: boolean,
+  diagnostics: GenUiDiagnostic[],
+): ExtractedJsonObjectRecord[] {
+  const records: ExtractedJsonObjectRecord[] = []
+  let idx = 0
+
+  while (idx < completeLines.length) {
+    const lineText = completeLines[idx]!.trim()
+    if (!lineText) {
+      idx += 1
+      continue
+    }
+
+    const singleParsed = tryParseJsonObject(lineText)
+    if (singleParsed) {
+      records.push({ lineNo: idx + 1, value: singleParsed })
+      idx += 1
+      continue
+    }
+
+    if (!canStartJsonObject(lineText)) {
+      diagnostics.push({
+        path: `line:${idx + 1}`,
+        message: '无效 JSON 行，已容错跳过',
+      })
+      idx += 1
+      continue
+    }
+
+    const span = scanJsonObjectSpan(completeLines, idx, MAX_MULTILINE_OBJECT_LINES)
+    if (span.kind === 'incomplete') {
+      if (!closed) {
+        // 仍在流式输出中：静默等待后续行把当前多行 JSON 对象闭合
+        break
+      }
+      diagnostics.push({
+        path: `line:${idx + 1}`,
+        message: '无效 JSON 行，已容错跳过',
+      })
+      idx += 1
+      continue
+    }
+
+    if (span.kind === 'balanced') {
+      const candidate = completeLines.slice(idx, span.endIdx + 1).join('').trim()
+      const multiParsed = tryParseJsonObject(candidate)
+      if (multiParsed) {
+        records.push({ lineNo: idx + 1, value: multiParsed })
+        idx = span.endIdx + 1
+        continue
+      }
+    }
+
+    diagnostics.push({
+      path: `line:${idx + 1}`,
+      message: '无效 JSON 行，已容错跳过',
+    })
+    idx += 1
+  }
+
+  return records
 }
 
 function parseChrome(value: unknown): GenUiChrome | undefined {
@@ -94,8 +287,9 @@ function mergeComputedPatch(
 }
 
 /**
- * 增量解析正文内联 ```` ```gen-ui ```` 围栏中的 JSONL 流（同时兼容闭合后的整块 JSON 兜底）：
- * - 未闭合时忽略尚未到达换行符的最后半行，静默等待；
+ * 增量解析正文内联 ```` ```gen-ui ```` 围栏中的 JSONL / 多行 JSON 对象流（同时兼容闭合后的整块 JSON 兜底）：
+ * - 未闭合时忽略尚未到达换行符的最后半行及尾部尚未闭合的多行 JSON 对象，静默等待；
+ * - 支持多行缩进 JSON 对象与字符串字面量内的原始换行（如多行 `SvgVisual` / 嵌套 `Grid`）；
  * - 单行 JSON 写坏时仅跳过该行并记录诊断，不影响其余组件渲染；
  * - 闭合时若整体为单个 JSON 对象（含整包 `PresentGenUi` / `GenUiSpec` / 单根嵌套树），自动走宽容归一化。
  */
@@ -176,19 +370,9 @@ export function parseGenUiStream(
   let appliedLines = 0
   let hasExplicitRootId = false
 
-  for (let idx = 0; idx < completeLines.length; idx += 1) {
-    const lineText = completeLines[idx]!.trim()
-    if (!lineText) continue
+  const records = extractJsonObjectRecords(completeLines, closed, diagnostics)
 
-    const parsed = tryParseJsonObject(lineText)
-    if (!parsed) {
-      diagnostics.push({
-        path: `line:${idx + 1}`,
-        message: '无效 JSON 行，已容错跳过',
-      })
-      continue
-    }
-
+  for (const { lineNo, value: parsed } of records) {
     let consumed = false
 
     // 1. 删除元素指令（同步从父节点 children 清理引用，保持 Tabs/Accordion/Stepper 索引一致）
@@ -266,7 +450,7 @@ export function parseGenUiStream(
           elements,
           reservedIds,
           diagnostics,
-          `line:${idx + 1}.elements.${elId}`,
+          `line:${lineNo}.elements.${elId}`,
           1,
         )
         if (err) diagnostics.push(err)
@@ -290,7 +474,7 @@ export function parseGenUiStream(
       if (explicitId === 'root') {
         hasExplicitRootId = true
       }
-      const rawId = explicitId || `el_${idx + 1}`
+      const rawId = explicitId || `el_${lineNo}`
 
       const reservedIds = new Set(Object.keys(elements))
       reservedIds.add(rawId)
@@ -302,7 +486,7 @@ export function parseGenUiStream(
         elements,
         reservedIds,
         diagnostics,
-        `line:${idx + 1}`,
+        `line:${lineNo}`,
         1,
       )
       if (err) {
@@ -316,7 +500,7 @@ export function parseGenUiStream(
       appliedLines += 1
     } else {
       diagnostics.push({
-        path: `line:${idx + 1}`,
+        path: `line:${lineNo}`,
         message: '未识别的 gen-ui JSONL 指令，已跳过',
       })
     }
