@@ -2,6 +2,12 @@
 
 记录 montree-chat 各包（`@yitom/*`，五包锁步发布）的主要变更。
 
+## [0.4.1] - 2026-12-10
+
+- **修复高卡片被动撑高在回合尾包窗口误冻结分页窗的竞态**：
+  - `@yitom/chat-ui`：`ChatMessageList.checkNearBottom` 仅在用户真实上翻看历史（滚轮/触摸或上拖滚动条导致 `scrollTop` 上移）时冻结 `chatWindow.start`；当工具卡/图解/iframe 落地被动撑高 `scrollHeight` 且 `scrollTop` 未上移时（含 `prompting` 刚翻回 `false` 的尾包冲刷间隙），不再误冻结分页窗，避免紧随其后到达的助手回复被 `sliceChatWindow` 裁出可见窗外。
+  - 五个 SDK 包锁步发布为 `0.4.1`。
+
 ## [0.4.0] - 2026-12-10
 
 - **Generative UI v2（Editorial Inline GenUI：流式解析修 Bug、安全内联矢量图 `SvgVisual`、零样板交互增强与 `ReactArtifact` 轻壳化）**：
