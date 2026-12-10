@@ -120,4 +120,24 @@ describe('parseGenUiStream', () => {
     expect(closedRes.spec?.elements[closedRes.spec.root]?.children).toEqual(['m1', 'm2'])
     expect(closedRes.diagnostics.some((d) => d.path === 'root')).toBe(true)
   })
+
+  it('preserves trailing anonymous elements after an anonymous nested container on line 1', () => {
+    const raw = [
+      '{"meta":{"title":"匿名容器不吞后续元素"}}',
+      '{"type":"Grid","props":{"columns":2},"children":[{"type":"Metric","props":{"label":"A","value":"1"}},{"type":"Metric","props":{"label":"B","value":"2"}}]}',
+      '{"type":"Slider","props":{"id":"k","label":"系数","min":1,"max":10}}',
+      '{"type":"Text","props":{"content":"当前系数 {{k}}"}}',
+    ].join('\n')
+
+    const res = parseGenUiStream(raw, { closed: true })
+    expect(res.failed).toBe(false)
+    expect(res.spec).not.toBeNull()
+    const rootEl = res.spec?.elements[res.spec.root]
+    expect(rootEl?.type).toBe('Stack')
+    expect(rootEl?.children).toHaveLength(3)
+    const childTypes = (rootEl?.children ?? []).map((cid) => res.spec?.elements[cid]?.type)
+    expect(childTypes).toEqual(['Grid', 'Slider', 'Text'])
+    const gridId = rootEl?.children?.[0]
+    expect(gridId ? res.spec?.elements[gridId]?.children : []).toHaveLength(2)
+  })
 })

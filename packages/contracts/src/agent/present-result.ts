@@ -98,12 +98,19 @@ export interface PresentChapterComparison extends PresentResultBase {
   items: PresentComparisonItem[]
 }
 
+export const ARTIFACT_INITIAL_HEIGHT_MIN = 64
+export const ARTIFACT_INITIAL_HEIGHT_MAX = 640
+
 export interface PresentHtmlArtifact extends PresentResultBase {
   kind: 'html-artifact'
   /** 完整 HTML 源码片段（宿主负责套壳、CSP 与隔离，不在此校验脚本语义） */
   html: string
   /** 内置 SVG 图表直接在聊天中展示；不改变隔离策略。 */
   inline?: boolean
+  /** 可选外壳风格：card（默认）、minimal 轻壳、bare 无框无缝嵌入 */
+  chrome?: GenUiChrome
+  /** 可选初始高度提示（px，钳制 64..640） */
+  initialHeight?: number
 }
 
 /** @deprecated 早期 7 组件声明树（兼容保留）；请迁移至 `PresentGenUi`（`kind: "gen-ui"`）。 */
@@ -124,6 +131,10 @@ export interface PresentReactArtifact extends PresentResultBase {
   kind: 'react-artifact'
   source: string
   css?: string
+  /** 可选外壳风格：card 完整卡片头（默认兼容）、minimal 轻壳单行标题+hover 操作、bare 无框无缝嵌入正文 */
+  chrome?: GenUiChrome
+  /** 可选初始高度提示（px，钳制 64..640），避免矮微件出现 320px 空白跳变 */
+  initialHeight?: number
 }
 
 export interface PresentGenUi extends PresentResultBase {
@@ -140,6 +151,14 @@ function asOptionalGenUiChrome(value: unknown): GenUiChrome | undefined {
   return (GEN_UI_CHROME_MODES as readonly string[]).includes(trimmed)
     ? (trimmed as GenUiChrome)
     : undefined
+}
+
+function asOptionalArtifactInitialHeight(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return undefined
+  return Math.min(
+    ARTIFACT_INITIAL_HEIGHT_MAX,
+    Math.max(ARTIFACT_INITIAL_HEIGHT_MIN, Math.round(value)),
+  )
 }
 
 export type MontreePresentResult =
@@ -282,14 +301,32 @@ export function parsePresentResult(value: unknown): MontreePresentResult | null 
   if (input.kind === 'react-artifact') {
     if (typeof input.source !== 'string' || !input.source.trim() || presentUtf8Bytes(input.source) > PRESENT_MAX_HTML_BYTES) return null
     if (input.css !== undefined && (typeof input.css !== 'string' || presentUtf8Bytes(input.css) > 16 * 1024)) return null
-    return { ...base, kind: 'react-artifact', source: input.source, ...(typeof input.css === 'string' ? { css: input.css } : {}) }
+    const chrome = asOptionalGenUiChrome(input.chrome)
+    const initialHeight = asOptionalArtifactInitialHeight(input.initialHeight)
+    return {
+      ...base,
+      kind: 'react-artifact',
+      source: input.source,
+      ...(typeof input.css === 'string' ? { css: input.css } : {}),
+      ...(chrome !== undefined ? { chrome } : {}),
+      ...(initialHeight !== undefined ? { initialHeight } : {}),
+    }
   }
 
   if (input.kind === 'html-artifact') {
     if (typeof input.html !== 'string' || !input.html.trim()) return null
     if (presentUtf8Bytes(input.html) > PRESENT_MAX_HTML_BYTES) return null
     if (input.inline !== undefined && typeof input.inline !== 'boolean') return null
-    return { ...base, kind: 'html-artifact', html: input.html, ...(input.inline !== undefined ? { inline: input.inline } : {}) }
+    const chrome = asOptionalGenUiChrome(input.chrome)
+    const initialHeight = asOptionalArtifactInitialHeight(input.initialHeight)
+    return {
+      ...base,
+      kind: 'html-artifact',
+      html: input.html,
+      ...(input.inline !== undefined ? { inline: input.inline } : {}),
+      ...(chrome !== undefined ? { chrome } : {}),
+      ...(initialHeight !== undefined ? { initialHeight } : {}),
+    }
   }
 
   if (input.kind === 'component-ui') {

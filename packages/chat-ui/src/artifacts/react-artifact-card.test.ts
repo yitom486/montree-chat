@@ -316,4 +316,53 @@ describe('ReactArtifactCard', () => {
       committed: true,
     })
   })
+
+  it('omits ready status banner and renders lightweight minimal & bare chrome with compact initialHeight and data-chrome', async () => {
+    const onCompile = okCompile('<div id="root">widget</div>')
+    const onExport = vi.fn()
+
+    // 1. bare 无壳模式
+    const bare = mount(
+      result({ id: 'present-react-bare-01', title: '小微件', chrome: 'bare', initialHeight: 96 }),
+      { onCompile, onExport },
+    )
+    mounted.push(bare)
+    await act(async () => {})
+    const bareCard = bare.container.querySelector('[data-testid="react-artifact-card"]')
+    expect(bareCard?.getAttribute('data-chrome')).toBe('bare')
+    expect(bare.container.querySelector('[data-testid="react-artifact-header"]')).toBeNull()
+    expect(bare.container.querySelector('[data-testid="react-artifact-minimal-header"]')).toBeNull()
+    const bareFrame = bare.container.querySelector('iframe') as HTMLIFrameElement
+    expect(bareFrame.style.height).toBe('96px')
+    expect(bareFrame.getAttribute('srcdoc')).toContain('<html data-chrome="bare">')
+    const bareMountId = /var m="([^"]+)"/.exec(bareFrame.srcdoc)![1]!
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          source: bareFrame.contentWindow!,
+          data: { mountId: bareMountId, type: 'artifact-react-ready', value: 1 },
+        }),
+      )
+    })
+    expect(bare.container.textContent).not.toContain('交互界面已就绪')
+    // hover 紧凑动作仍可触发源码切换与导出
+    const bareSourceBtn = bare.container.querySelector('button[aria-label="查看源码"]') as HTMLButtonElement
+    act(() => {
+      bareSourceBtn.click()
+    })
+    expect(bare.container.querySelector('[data-testid="react-artifact-source"]')?.textContent).toContain('export default')
+
+    // 2. minimal 轻壳模式（默认 180px 高度，单行标题无 "React · " 前缀）
+    const minimal = mount(
+      result({ id: 'present-react-minimal-01', title: '轻壳微件', chrome: 'minimal' }),
+      { onCompile, onExport },
+    )
+    mounted.push(minimal)
+    await act(async () => {})
+    expect(minimal.container.querySelector('[data-testid="react-artifact-minimal-header"]')?.textContent).toContain('轻壳微件')
+    expect(minimal.container.textContent).not.toContain('React · 轻壳微件')
+    const minFrame = minimal.container.querySelector('iframe') as HTMLIFrameElement
+    expect(minFrame.style.height).toBe('180px')
+    expect(minFrame.getAttribute('srcdoc')).toContain('<html data-chrome="minimal">')
+  })
 })

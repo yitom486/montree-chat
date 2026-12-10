@@ -11,20 +11,21 @@ import { ArtifactZoomSurface } from './artifact-zoom-surface.js'
 import { BeuiAgentProgress } from '../primitives/BeuiAgentProgress.js'
 import { Code2, Download, Loader2, RotateCcw } from 'lucide-react'
 import { Button } from '../primitives/button.js'
-import { ArtifactFrame, newArtifactMountId, type ThemeTransitionTarget } from './artifact-frame.js'
+import { ARTIFACT_HEIGHT_MIN, ArtifactFrame, newArtifactMountId, type ThemeTransitionTarget } from './artifact-frame.js'
 import {
   RESULT_CARD_HEADER,
   RESULT_CARD_ICON,
   RESULT_CARD_SUMMARY,
   resultCardClassName,
 } from '../primitives/result-card.js'
-import { REACT_ARTIFACT_MOUNT_TOKEN, type AppError, type PresentReactArtifact, type ReactArtifactBuildError, type Result } from '@yitom/contracts'
+import { REACT_ARTIFACT_MOUNT_TOKEN, type AppError, type GenUiChrome, type PresentReactArtifact, type ReactArtifactBuildError, type Result } from '@yitom/contracts'
 import { isToolActiveStatus, type ChatCardUiContextSnapshot, type GenerativeSubmitPayload } from '@yitom/chat-core'
 import { useChatUiContext } from '../chat/chat-ui-context.js'
 import { cn } from '../primitives/cn.js'
 
 /** 内联内容区：初始预留高度与上限（px），超高走 iframe 内部滚动 */
 export const REACT_INLINE_INITIAL_HEIGHT = 320
+export const REACT_INLINE_MINIMAL_INITIAL_HEIGHT = 180
 export const REACT_INLINE_MAX_HEIGHT = 640
 /** 加载等待上限：超时只报失败，不声称能中止框内循环 */
 export const REACT_INLINE_LOADING_TIMEOUT_MS = 30_000
@@ -61,6 +62,8 @@ export interface ReactArtifactCardProps {
   onExport?: (html: string, title: string) => void
   /** 可选主题同步（透传给 ArtifactFrame，支持 light/dark/sepia 实时切换） */
   colorScheme?: ThemeTransitionTarget
+  /** 可选外壳风格：缺省取 `result.chrome ?? 'card'`；`minimal` 单行轻量头+hover 动作，`bare` 无框直嵌正文 */
+  chrome?: GenUiChrome
   /** 可选：标准化编译错误与运行时错误回调（方便宿主展示诊断或回传模型最小修补） */
   onBuildError?: (error: ReactArtifactBuildError) => void
   /** 可选：响应沙箱内 `window.montreeArtifact.hostAction`（缺省走 `ChatUiContext.cardHostBridge`） */
@@ -95,6 +98,7 @@ export function ReactArtifactCard({
   onCompile,
   onExport,
   colorScheme,
+  chrome,
   onBuildError,
   onHostAction,
   onCallTool,
@@ -275,35 +279,118 @@ export function ReactArtifactCard({
   )
 
   const showFrame = displayHtml != null && (status === 'loading' || status === 'ready' || (status === 'runtime-error' && reactCommitted))
+  const effectiveChrome: GenUiChrome = chrome ?? result.chrome ?? 'card'
+  const effectiveInitialHeight =
+    typeof result.initialHeight === 'number' && Number.isFinite(result.initialHeight)
+      ? Math.min(REACT_INLINE_MAX_HEIGHT, Math.max(ARTIFACT_HEIGHT_MIN, Math.round(result.initialHeight)))
+      : effectiveChrome === 'card'
+        ? REACT_INLINE_INITIAL_HEIGHT
+        : REACT_INLINE_MINIMAL_INITIAL_HEIGHT
+
+  const triggerRerun = () => {
+    failedRef.current = false
+    setFrameError(null)
+    setReactCommitted(false)
+    setRerunNonce((n) => n + 1)
+  }
+
+  const compactActions = (
+    <div
+      className={cn(
+        'flex items-center gap-0.5 transition-opacity',
+        effectiveChrome === 'bare'
+          ? 'rounded-md border border-border/50 bg-background/85 p-0.5 shadow-2xs backdrop-blur-xs opacity-0 group-hover/react-artifact:opacity-100 group-focus-within/react-artifact:opacity-100'
+          : 'opacity-0 group-hover/react-artifact:opacity-100 group-focus-within/react-artifact:opacity-100',
+        showSource && 'opacity-100',
+      )}
+      data-testid="react-artifact-compact-actions"
+    >
+      <Button
+        type="button"
+        size="icon-xs"
+        variant="ghost"
+        aria-label={showSource ? '收起源码' : '查看源码'}
+        aria-expanded={showSource}
+        title={showSource ? '收起源码' : '查看源码'}
+        onClick={() => setShowSource((v) => !v)}
+      >
+        <Code2 className="size-3" />
+      </Button>
+      <Button
+        type="button"
+        size="icon-xs"
+        variant="ghost"
+        aria-label="导出 HTML"
+        title="导出 HTML"
+        disabled={displayHtml == null}
+        onClick={() => void handleExport()}
+      >
+        <Download className="size-3" />
+      </Button>
+      {(status === 'ready' || status === 'runtime-error') && reactCommitted ? (
+        <Button
+          type="button"
+          size="icon-xs"
+          variant="ghost"
+          aria-label="重新运行"
+          title="以当前源码重启预览（页面状态重置）"
+          onClick={triggerRerun}
+        >
+          <RotateCcw className="size-3" />
+        </Button>
+      ) : null}
+    </div>
+  )
 
   return (
     <div
-      className={cn('@container', resultCardClassName())}
+      className={cn(
+        '@container group/react-artifact',
+        effectiveChrome === 'card'
+          ? resultCardClassName()
+          : effectiveChrome === 'minimal'
+            ? 'min-w-0 overflow-hidden rounded-xl border border-border/55 bg-card/50'
+            : 'relative min-w-0',
+      )}
       data-testid="react-artifact-card"
       data-present-id={result.id}
       data-build-status={status}
+      data-chrome={effectiveChrome}
     >
-      <div className={RESULT_CARD_HEADER}>
-        <div className="flex min-w-0 items-center gap-2">
-          <div className={RESULT_CARD_ICON}>
-            <Code2 className="size-3.5" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <h4 className="truncate text-xs font-semibold tracking-tight text-foreground">
-              React · {result.title}
-            </h4>
-            <p className={RESULT_CARD_SUMMARY}>
-              {result.summary ?? '交互界面（隔离运行，无网络/文件访问）'}
-            </p>
+      {effectiveChrome === 'card' ? (
+        <div className={RESULT_CARD_HEADER} data-testid="react-artifact-header">
+          <div className="flex min-w-0 items-center gap-2">
+            <div className={RESULT_CARD_ICON}>
+              <Code2 className="size-3.5" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <h4 className="truncate text-xs font-semibold tracking-tight text-foreground">
+                React · {result.title}
+              </h4>
+              <p className={RESULT_CARD_SUMMARY}>
+                {result.summary ?? '交互界面（隔离运行，无网络/文件访问）'}
+              </p>
+            </div>
           </div>
         </div>
-      </div>
+      ) : effectiveChrome === 'minimal' ? (
+        <div
+          className="flex items-center justify-between gap-2 border-b border-border/40 px-3 py-1.5"
+          data-testid="react-artifact-minimal-header"
+        >
+          <div className="min-w-0 flex-1">
+            <h4 className="truncate text-[11px] font-medium text-foreground/90">{result.title}</h4>
+            {result.summary ? (
+              <p className="truncate text-[10px] text-muted-foreground">{result.summary}</p>
+            ) : null}
+          </div>
+          {compactActions}
+        </div>
+      ) : (
+        <div className="pointer-events-auto absolute top-1 right-1 z-10">{compactActions}</div>
+      )}
 
-      {status === 'ready' ? (
-        <p role="status" className="min-h-8 px-3 py-2 text-[11px] text-muted-foreground">
-          交互界面已就绪
-        </p>
-      ) : status === 'building' || status === 'compiling' || status === 'restoring' || status === 'loading' ? (
+      {status === 'building' || status === 'compiling' || status === 'restoring' || status === 'loading' ? (
         <div className="px-3 py-1" data-testid="react-artifact-loading">
           <BeuiAgentProgress label={STATUS_COPY[status]} elapsedSeconds={null} />
         </div>
@@ -338,7 +425,7 @@ export function ReactArtifactCard({
       ) : null}
 
       {showFrame && displayHtml != null ? (
-        <div className="px-2 pb-1">
+        <div className={effectiveChrome === 'bare' ? '' : effectiveChrome === 'minimal' ? 'px-1.5 py-1' : 'px-2 pb-1'}>
           <ArtifactZoomSurface title={result.title}>
             <ArtifactFrame
               key={`${result.id}-${mountId}`}
@@ -347,7 +434,8 @@ export function ReactArtifactCard({
               mountId={mountId}
               allowRequests
               colorScheme={colorScheme}
-              initialHeight={REACT_INLINE_INITIAL_HEIGHT}
+              chrome={effectiveChrome}
+              initialHeight={effectiveInitialHeight}
               maxHeight={REACT_INLINE_MAX_HEIGHT}
               frameTestId="react-inline-frame"
               className={cn('w-full border-0 bg-transparent transition-opacity motion-reduce:transition-none', status === 'loading' && 'pointer-events-none')}
@@ -416,49 +504,59 @@ export function ReactArtifactCard({
         </div>
       ) : null}
 
-      <div className="flex flex-wrap gap-1.5 p-2">
-        {compileError || frameError ? <Button type="button" size="sm" variant="outline" disabled={Boolean(prompting) || sending || Boolean(draft) || !onSubmit} onClick={() => offerDraft({ kind: 'repair', text: compileError ?? frameError! })}>请求 Agent 修复</Button> : null}
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          className="h-7 px-2.5 text-[11px]"
-          aria-expanded={showSource}
-          onClick={() => setShowSource((v) => !v)}
-        >
-          <Code2 className="size-3.5" />
-          {showSource ? '收起源码' : '查看源码'}
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          className="h-7 px-2.5 text-[11px]"
-          disabled={displayHtml == null}
-          onClick={() => void handleExport()}
-        >
-          <Download className="size-3.5" />
-          导出 HTML
-        </Button>
-        {(status === 'ready' || status === 'runtime-error') && reactCommitted ? (
+      {effectiveChrome === 'card' ? (
+        <div className="flex flex-wrap gap-1.5 p-2">
+          {compileError || frameError ? <Button type="button" size="sm" variant="outline" disabled={Boolean(prompting) || sending || Boolean(draft) || !onSubmit} onClick={() => offerDraft({ kind: 'repair', text: compileError ?? frameError! })}>请求 Agent 修复</Button> : null}
           <Button
             type="button"
             size="sm"
-            variant="ghost"
+            variant="outline"
             className="h-7 px-2.5 text-[11px]"
-            title="以当前源码重启预览（页面状态重置）"
-            onClick={() => {
-              failedRef.current = false
-              setFrameError(null)
-              setReactCommitted(false)
-              setRerunNonce((n) => n + 1)
-            }}
+            aria-expanded={showSource}
+            onClick={() => setShowSource((v) => !v)}
           >
-            <RotateCcw className="size-3.5" />
-            重新运行
+            <Code2 className="size-3.5" />
+            {showSource ? '收起源码' : '查看源码'}
           </Button>
-        ) : null}
-      </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7 px-2.5 text-[11px]"
+            disabled={displayHtml == null}
+            onClick={() => void handleExport()}
+          >
+            <Download className="size-3.5" />
+            导出 HTML
+          </Button>
+          {(status === 'ready' || status === 'runtime-error') && reactCommitted ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-7 px-2.5 text-[11px]"
+              title="以当前源码重启预览（页面状态重置）"
+              onClick={triggerRerun}
+            >
+              <RotateCcw className="size-3.5" />
+              重新运行
+            </Button>
+          ) : null}
+        </div>
+      ) : compileError || frameError ? (
+        <div className="flex flex-wrap gap-1.5 px-2 pb-2 pt-1">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7 px-2.5 text-[11px]"
+            disabled={Boolean(prompting) || sending || Boolean(draft) || !onSubmit}
+            onClick={() => offerDraft({ kind: 'repair', text: compileError ?? frameError! })}
+          >
+            请求 Agent 修复
+          </Button>
+        </div>
+      ) : null}
       {draft ? <div data-testid="artifact-request-confirmation" className="m-2 space-y-2 rounded-lg border bg-muted/20 p-3 text-xs">
         <p className="font-medium">{draft.kind === 'repair' ? '待发送的修复请求' : '界面请求继续分析'}</p>
         <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{draft.text}</p>

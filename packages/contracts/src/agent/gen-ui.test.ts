@@ -190,19 +190,25 @@ describe('gen-ui contract & tolerant validation', () => {
     ])
     expect(toolDesc).toContain('ReaderHighlight({ quote, chapter })')
     expect(toolDesc).toContain('Text({ content, customTone? })')
-    expect(toolDesc).toContain('可用组件目录（共 33 种）')
+    expect(toolDesc).toContain('可用组件目录（共 34 种）')
+    expect(toolDesc).toContain('交互控件 state 值类型速查')
     expect(toolDesc).not.toContain('请围绕当前问题自由设计')
 
     const inlinePrompt = buildGenUiInlinePrompt()
     expect(inlinePrompt).toContain('```gen-ui')
-    expect(inlinePrompt).toContain('可用组件目录（共 32 种）')
+    expect(inlinePrompt).toContain('可用组件目录（共 33 种）')
+    expect(inlinePrompt).toContain('交互控件 state 值类型速查')
+    expect(inlinePrompt).toContain('单行内联 `children:')
+    expect(inlinePrompt).toContain('黄金范例 1')
+    expect(inlinePrompt).toContain('黄金范例 2')
+    expect(inlinePrompt).toContain('SvgVisual')
   })
 
-  it('normalizes Math, Segmented, Tree, and Quiz aliases and lists 32 builtins + 14 chart types', () => {
+  it('normalizes Math, Segmented, Tree, Quiz, and SvgVisual aliases and lists 33 builtins + 14 chart types', () => {
     const res = normalizeGenUiSpec({
       root: 'root',
       elements: {
-        root: { type: 'Stack', children: ['f1', 'seg', 'tr', 'qz'] },
+        root: { type: 'Stack', children: ['f1', 'seg', 'tr', 'qz', 'sv'] },
         f1: { type: 'Math', props: { latex: 'E = mc^2', block: true } },
         seg: { type: 'Segmented', props: { id: 'mode', options: ['快览', '精读'] } },
         tr: { type: 'Tree', props: { nodes: [{ id: 'n1', label: '根节点' }] } },
@@ -212,12 +218,14 @@ describe('gen-ui contract & tolerant validation', () => {
             items: [{ question: '1+1=?', options: ['1', '2'], answer: 1 }],
           },
         },
+        sv: { type: 'SvgVisual', props: { code: "<svg viewBox='0 0 100 40'><rect width='100' height='40'/></svg>" } },
       },
     })
     expect(res.ok).toBe(true)
     if (!res.ok) return
     expect(res.value.elements.f1?.props?.content).toBe('E = mc^2')
     expect(res.value.elements.f1?.props?.display).toBe(true)
+    expect(res.value.elements.sv?.props?.svg).toContain('<rect')
     expect(res.value.elements.seg?.props?.options).toEqual([
       { value: '快览', label: '快览' },
       { value: '精读', label: '精读' },
@@ -231,11 +239,11 @@ describe('gen-ui contract & tolerant validation', () => {
     ])
 
     const desc = buildGenUiToolDescription()
-    expect(desc).toContain('共 32 种')
+    expect(desc).toContain('共 33 种')
     for (const chartType of ['stackedBar', 'horizontalBar', 'radar', 'scatter', 'heatmap', 'funnel', 'gauge', 'waterfall', 'treemap']) {
       expect(desc).toContain(chartType)
     }
-    for (const comp of ['Math', 'Compare', 'Matrix', 'Tree', 'Segmented', 'Quiz', 'ActionChips']) {
+    for (const comp of ['Math', 'Compare', 'Matrix', 'Tree', 'Segmented', 'Quiz', 'ActionChips', 'SvgVisual']) {
       expect(desc).toContain(comp)
     }
   })

@@ -168,12 +168,37 @@ export function ChecklistComp({ id: elId, props, runtime }: GenUiComponentProps)
     runtime.setField(fieldId, next)
   }
   const useStrike = props.strikethrough === true
+  const showProgress =
+    props.showProgress === false
+      ? false
+      : props.showProgress === true || items.length >= 3
+  const checkedCount = items.reduce((acc, item) => acc + (checked.includes(item.id) ? 1 : 0), 0)
+  const progressPct = items.length > 0 ? Math.round((checkedCount / items.length) * 100) : 0
   return (
     <div className="min-w-0 space-y-1.5" data-testid="gen-ui-checklist">
-      {label ? (
-        <div className="flex items-center justify-between text-[11px]">
-          <span className="font-medium text-foreground/90">{label}</span>
-          <span className="font-mono text-[10px] text-muted-foreground">{checked.length}/{items.length}</span>
+      {label || (showProgress && items.length > 0) ? (
+        <div className="space-y-1">
+          <div className="flex items-center justify-between gap-2 text-[11px]">
+            <span className="font-medium text-foreground/90">{label || '进度'}</span>
+            <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
+              {checkedCount} / {items.length}
+            </span>
+          </div>
+          {showProgress && items.length > 0 ? (
+            <div
+              className="h-1 w-full overflow-hidden rounded-full bg-muted"
+              role="progressbar"
+              aria-valuenow={checkedCount}
+              aria-valuemin={0}
+              aria-valuemax={items.length}
+              data-testid="gen-ui-checklist-progress"
+            >
+              <div
+                className="h-full rounded-full bg-primary transition-all duration-200 motion-reduce:transition-none"
+                style={{ width: `${progressPct}%` }}
+              />
+            </div>
+          ) : null}
         </div>
       ) : null}
       <div className="space-y-1">

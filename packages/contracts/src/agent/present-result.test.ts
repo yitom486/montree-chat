@@ -77,4 +77,51 @@ describe('parsePresentResult', () => {
     const parsed = parsePresentResult(compare)!
     expect(presentResultSizeError(parsed)).toBeNull()
   })
+
+  it('parses and clamps optional chrome and initialHeight on react-artifact and html-artifact', () => {
+    const bareReact = parsePresentResult({
+      schemaVersion: 1,
+      kind: 'react-artifact',
+      id: 'present-react-bare',
+      title: '轻量微件',
+      source: 'export default function App(){return null}',
+      chrome: 'bare',
+      initialHeight: 20,
+    })
+    expect(bareReact?.kind).toBe('react-artifact')
+    if (bareReact?.kind === 'react-artifact') {
+      expect(bareReact.chrome).toBe('bare')
+      expect(bareReact.initialHeight).toBe(64)
+    }
+
+    const tallHtml = parsePresentResult({
+      schemaVersion: 1,
+      kind: 'html-artifact',
+      id: 'present-html-min',
+      title: '轻量 HTML',
+      html: '<p>ok</p>',
+      chrome: 'minimal',
+      initialHeight: 9999,
+    })
+    expect(tallHtml?.kind).toBe('html-artifact')
+    if (tallHtml?.kind === 'html-artifact') {
+      expect(tallHtml.chrome).toBe('minimal')
+      expect(tallHtml.initialHeight).toBe(640)
+    }
+
+    const invalidExtras = parsePresentResult({
+      schemaVersion: 1,
+      kind: 'react-artifact',
+      id: 'present-react-bad-extra',
+      title: '非法附加字段静默忽略',
+      source: 'export default function App(){return null}',
+      chrome: 'unknown-mode',
+      initialHeight: -50,
+    })
+    expect(invalidExtras?.kind).toBe('react-artifact')
+    if (invalidExtras?.kind === 'react-artifact') {
+      expect(invalidExtras.chrome).toBeUndefined()
+      expect(invalidExtras.initialHeight).toBeUndefined()
+    }
+  })
 })

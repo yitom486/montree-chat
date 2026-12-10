@@ -302,4 +302,46 @@ describe('ArtifactFrame', () => {
       await Promise.resolve()
     })
   })
+
+  it('supports compact 64px minimum height and injects data-chrome onto html on first frame', () => {
+    const bareDoc = buildArtifactDocument('<p>hi</p>', 'm-bare', true, 'bare')
+    expect(bareDoc).toContain('<html data-chrome="bare">')
+    expect(buildArtifactDocument('<p>hi</p>', 'm-default', true)).toContain('<html>')
+
+    const h = track(renderFrame({ chrome: 'bare', initialHeight: 96 }))
+    const frame = h.container.querySelector('iframe') as HTMLIFrameElement | null
+    expect(frame?.getAttribute('srcdoc')).toContain('<html data-chrome="bare">')
+    const contentWindow = frame?.contentWindow ?? null
+    if (!contentWindow) return
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          source: contentWindow as Window,
+          data: { mountId: 'mount-1', type: 'artifact-height', value: 72 },
+        }),
+      )
+    })
+    expect(frame?.style.height).toBe('72px')
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          source: contentWindow as Window,
+          data: { mountId: 'mount-1', type: 'artifact-height', value: 20 },
+        }),
+      )
+    })
+    // 节流间隔内不立刻更新，但单独新建帧测试 64px 下限钳制
+    const h2 = track(renderFrame({ mountId: 'mount-2', chrome: 'bare', initialHeight: 100 }))
+    const frame2 = h2.container.querySelector('iframe') as HTMLIFrameElement | null
+    if (!frame2?.contentWindow) return
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          source: frame2.contentWindow as Window,
+          data: { mountId: 'mount-2', type: 'artifact-height', value: 20 },
+        }),
+      )
+    })
+    expect(frame2.style.height).toBe('64px')
+  })
 })

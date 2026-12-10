@@ -1,6 +1,7 @@
 export * from './gen-ui/gen-ui-types.js'
 export * from './gen-ui/gen-ui-expr.js'
 export * from './gen-ui/gen-ui-chart.js'
+export * from './gen-ui/gen-ui-svg-sanitize.js'
 export { DEFAULT_GEN_UI_CATALOG } from './gen-ui/gen-ui-catalog.js'
 export * from './gen-ui/gen-ui-card.js'
 export * from './gen-ui/gen-ui-inline-card.js'

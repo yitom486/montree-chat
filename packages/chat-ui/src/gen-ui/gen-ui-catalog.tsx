@@ -38,6 +38,7 @@ import {
   SegmentedComp,
   TreeComp,
 } from './gen-ui-rich-components.js'
+import { SvgVisualComp } from './gen-ui-svg-visual.js'
 import type { GenUiCatalog } from './gen-ui-types.js'
 
 export const DEFAULT_GEN_UI_CATALOG: GenUiCatalog = {
@@ -73,4 +74,5 @@ export const DEFAULT_GEN_UI_CATALOG: GenUiCatalog = {
   Quiz: QuizComp,
   Button: ButtonComp,
   ActionChips: ActionChipsComp,
+  SvgVisual: SvgVisualComp,
 }

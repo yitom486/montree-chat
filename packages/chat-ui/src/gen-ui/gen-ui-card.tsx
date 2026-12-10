@@ -218,11 +218,14 @@ function renderGenUiElement(
 /** 自带边框与容器背景的根组件：在 minimal 轻壳下不额外套外边框，消除双层套娃。 */
 const SELF_FRAMED_GEN_UI_TYPES = new Set([
   'Card',
+  'Stepper',
+  'Accordion',
   'Compare',
   'Matrix',
   'Table',
   'Chart',
   'Diagram',
+  'SvgVisual',
   'Tree',
   'Quiz',
   'CodeBlock',

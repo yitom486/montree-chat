@@ -36,14 +36,88 @@ export function GridComp({ props, children }: GenUiComponentProps) {
   return <div className={cn('grid min-w-0', colClass, gapClass(props.gap))}>{children}</div>
 }
 
-export function CardComp({ props, children }: GenUiComponentProps) {
-  const title = str(props.title)
-  const description = str(props.description)
+function cardToneClass(tone: string): string {
+  switch (tone) {
+    case 'primary':
+      return 'border-primary/30 bg-primary/[0.04]'
+    case 'success':
+      return 'border-emerald-500/30 bg-emerald-500/[0.04]'
+    case 'warning':
+      return 'border-amber-500/30 bg-amber-500/[0.04]'
+    case 'danger':
+      return 'border-destructive/30 bg-destructive/[0.04]'
+    default:
+      return 'border-border/60 bg-card/70'
+  }
+}
+
+export function CardComp({ props, children, runtime }: GenUiComponentProps) {
+  const scope = runtime.resolvedState
+  const eyebrow = rStr(props.eyebrow, scope).trim()
+  const title = rStr(props.title, scope).trim()
+  const description = rStr(props.description, scope).trim()
+  const detail = rStr(props.detail, scope).trim()
+  const tone = str(props.tone, 'neutral')
+  const tags = Array.isArray(props.tags)
+    ? props.tags.map((item) => rStr(item, scope).trim()).filter(Boolean)
+    : []
+  const [detailOpen, setDetailOpen] = useState(props.defaultOpen === true)
+  const hasHeader = Boolean(eyebrow || title || description || tags.length > 0)
   return (
-    <div className="min-w-0 rounded-xl border border-border/60 bg-card/70 p-3 shadow-2xs">
-      {title ? <p className="text-xs font-semibold tracking-tight text-foreground">{title}</p> : null}
-      {description ? <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">{description}</p> : null}
-      {children ? <div className={cn(title || description ? 'mt-2.5' : '', 'min-w-0 space-y-2')}>{children}</div> : null}
+    <div className={cn('min-w-0 rounded-xl border p-3', cardToneClass(tone))} data-testid="gen-ui-card-block">
+      {eyebrow ? (
+        <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+          {eyebrow}
+        </p>
+      ) : null}
+      {title ? (
+        <p className={cn('text-xs font-semibold tracking-tight text-foreground', eyebrow && 'mt-0.5')}>
+          {title}
+        </p>
+      ) : null}
+      {description ? (
+        <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">{description}</p>
+      ) : null}
+      {tags.length > 0 ? (
+        <div className="mt-2 flex flex-wrap gap-1">
+          {tags.map((tag, idx) => (
+            <span
+              key={`${tag}-${idx}`}
+              className="rounded-full border border-border/50 bg-muted/50 px-1.5 py-0.5 text-[10px] text-muted-foreground"
+            >
+              {tag}
+            </span>
+          ))}
+        </div>
+      ) : null}
+      {detail ? (
+        <div className={cn(hasHeader ? 'mt-2 border-t border-border/40 pt-1.5' : '')}>
+          <button
+            type="button"
+            aria-expanded={detailOpen}
+            onClick={() => setDetailOpen((v) => !v)}
+            data-testid="gen-ui-card-detail-toggle"
+            className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-primary/90 hover:text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          >
+            <ChevronDown
+              className={cn(
+                'size-3 transition-transform motion-reduce:transition-none',
+                !detailOpen && '-rotate-90',
+              )}
+            />
+            <span>{detailOpen ? '收起详情' : '展开详情'}</span>
+          </button>
+          {detailOpen ? (
+            <div
+              data-testid="gen-ui-card-detail"
+              className="mt-1.5 space-y-1 break-words text-[11px] leading-relaxed text-foreground/90 [overflow-wrap:anywhere]"
+            >
+              {renderGenUiRichText(detail)}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      {children ? <div className={cn(hasHeader || detail ? 'mt-2.5' : '', 'min-w-0 space-y-2')}>{children}</div> : null}
     </div>
   )
 }
@@ -199,8 +273,8 @@ export function StepperComp({ id: elId, props, childNodes, runtime }: GenUiCompo
   const child = childNodes?.[activeIdx]
 
   return (
-    <div className="min-w-0 space-y-2.5 rounded-xl border border-border/60 bg-card/70 p-3" data-testid="gen-ui-stepper">
-      <div className="flex flex-wrap items-center gap-1.5" role="tablist">
+    <div className="min-w-0 space-y-2.5 rounded-xl border border-border/60 bg-card/60 p-3" data-testid="gen-ui-stepper">
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-border/45 pb-2.5" role="tablist">
         {rawSteps.map((st, idx) => {
           const obj = (st ?? {}) as Record<string, unknown>
           const title = rStr(obj.title, scope, `${idx + 1}`)
@@ -219,17 +293,17 @@ export function StepperComp({ id: elId, props, childNodes, runtime }: GenUiCompo
                   ? 'border-primary/60 bg-primary text-primary-foreground shadow-2xs'
                   : isDone
                     ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
-                    : 'border-border/60 bg-background/70 text-muted-foreground hover:text-foreground',
+                    : 'border-border/50 bg-transparent text-muted-foreground hover:bg-muted/40 hover:text-foreground',
               )}
             >
-              <span className="font-mono text-[10px]">{idx + 1}</span>
+              <span className="font-mono text-[10px] tabular-nums">{idx + 1}</span>
               <span className="max-w-[10rem] truncate">{title}</span>
             </button>
           )
         })}
       </div>
 
-      <div className="min-w-0 space-y-1.5 rounded-lg border border-border/50 bg-background/60 p-2.5">
+      <div className="min-w-0 space-y-1.5 px-0.5">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
             <p className="text-xs font-semibold text-foreground">{stepTitle}</p>
@@ -249,8 +323,8 @@ export function StepperComp({ id: elId, props, childNodes, runtime }: GenUiCompo
         {child ?? null}
       </div>
 
-      <div className="flex items-center justify-between gap-2 pt-0.5">
-        <span className="font-mono text-[10px] text-muted-foreground">
+      <div className="flex items-center justify-between gap-2 border-t border-border/40 pt-2">
+        <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
           步骤 {activeIdx + 1} / {rawSteps.length}
         </span>
         <div className="flex items-center gap-1.5">

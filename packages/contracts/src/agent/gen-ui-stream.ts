@@ -174,6 +174,7 @@ export function parseGenUiStream(
   const computed: Record<string, string> = {}
   const diagnostics: GenUiDiagnostic[] = []
   let appliedLines = 0
+  let hasExplicitRootId = false
 
   for (let idx = 0; idx < completeLines.length; idx += 1) {
     const lineText = completeLines[idx]!.trim()
@@ -258,6 +259,7 @@ export function parseGenUiStream(
       for (const [rawId, rawEl] of Object.entries(parsed.elements)) {
         const elId = rawId.trim()
         if (!elId) continue
+        if (elId === 'root') hasExplicitRootId = true
         const err = flattenGenUiElementIntoMap(
           elId,
           rawEl,
@@ -279,14 +281,16 @@ export function parseGenUiStream(
       parsed.op === 'el' ||
       parsed.op === 'element'
     ) {
-      const rawId =
+      const explicitId =
         typeof parsed.id === 'string' && parsed.id.trim()
           ? parsed.id.trim()
           : typeof elementCandidate.id === 'string' && elementCandidate.id.trim()
             ? elementCandidate.id.trim()
-            : !acc.explicitRoot && Object.keys(elements).length === 0
-              ? 'root'
-              : `el_${idx + 1}`
+            : ''
+      if (explicitId === 'root') {
+        hasExplicitRootId = true
+      }
+      const rawId = explicitId || `el_${idx + 1}`
 
       const reservedIds = new Set(Object.keys(elements))
       reservedIds.add(rawId)
@@ -368,7 +372,11 @@ export function parseGenUiStream(
       })
       resolvedRoot = topLevelIds.length === 1 ? topLevelIds[0] : wrapTopLevelInStack(topLevelIds)
     }
-  } else if (elements.root && (topLevelIds.length <= 1 || Boolean(elements.root.children?.length))) {
+  } else if (
+    hasExplicitRootId &&
+    elements.root &&
+    (topLevelIds.length <= 1 || Boolean(elements.root.children?.length))
+  ) {
     resolvedRoot = 'root'
   } else if (topLevelIds.length === 1) {
     resolvedRoot = topLevelIds[0]

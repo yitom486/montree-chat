@@ -4,6 +4,12 @@
 
 > 注：原 `annotations` 与 `reader-core` 已于 `0.2.0` 迁回 `montree` 主仓，本仓仅保留通用聊天能力、GenUI、MCP Apps 与可选 OpenUI 渲染基础设施。
 
+## 进行中规划（供 Agent 接手执行）
+
+- **Generative UI v2 优化方案（当前待执行 SSOT）**：[`docs/gen-ui-v2-plan.md`](./docs/gen-ui-v2-plan.md)  
+  核心思路：坚守 2+1 正交体系（不新造第 3 套围栏、不盲目膨胀组件目录），将 GenUI 从“后台表单卡片”演进为“文章级编辑排版 + 零摩擦内联交互”——分 Phase 1（修 `parseGenUiStream` 匿名容器 Bug、去 `Stepper`/`Accordion` 双边框、`Checklist` 内建进度、单源 `state` 速查与内联 `children` 拍平说明）→ Phase 2（打磨既有 `Card`/`Stepper` 编辑风 + 仅新增 1 个正交原语安全 `SvgVisual`，32→33）→ Phase 3（`ReactArtifact` 轻壳 `chrome`/`initialHeight` 瘦身 + `ArtifactFrame` 首帧注入 `data-chrome`）。`Flow`/`ConceptGrid`/`DivergingBar` 与 `sharedScope` 明确列为二期按需候选。完成后锁步发版（建议 `0.4.0`），再转交 `montree` 宿主按 `montree/docs/internal/gen-ui-v2-host-plan.md` 执行 Phase 4。
+- **v1 历史基线**：[`docs/gen-ui-evolution-plan.md`](./docs/gen-ui-evolution-plan.md)（`0.3.0` 落地，当前发布基线 `0.3.5`）。
+
 ## 发版
 
 发版只走 GitHub Actions，不要在本机 `npm publish`。

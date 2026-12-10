@@ -8,12 +8,14 @@
 // `useArtifactZoom` 改引同包相对 `./artifact-zoom-surface`；其余逐字。
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import {
+  GEN_UI_CHROME_MODES,
   parseReactArtifactHostAction,
   parseReactArtifactModelContext,
   parseReactArtifactOpenLink,
   parseReactArtifactRequest,
   parseReactArtifactToolCall,
   REACT_ARTIFACT_REQUEST_MAX_BYTES,
+  type GenUiChrome,
 } from '@yitom/contracts'
 import { useArtifactZoom } from './artifact-zoom-surface.js'
 
@@ -53,7 +55,7 @@ export const ARTIFACT_CSP =
 /** 桥接消息上限（JSON 字节）：超限忽略，不带函数/IPC 名/路径 */
 export const ARTIFACT_MESSAGE_MAX_BYTES = 2048
 /** 高度钳制与上报限频 */
-export const ARTIFACT_HEIGHT_MIN = 120
+export const ARTIFACT_HEIGHT_MIN = 64
 export const ARTIFACT_HEIGHT_MAX = 1200
 export const ARTIFACT_HEIGHT_MIN_INTERVAL_MS = 300
 /** 高度微差忽略阈值（px）：防 ResizeObserver 与 style.height 反馈循环抖动 */
@@ -83,11 +85,19 @@ function hostScript(mountId: string, allowRequests: boolean): string {
  * - 未闭合 script/style 按浏览器语义原样保留（CSP 已先生效，安全不受影响）；
  * - host 桥接脚本对片段/完整/缺 head/异常 HTML 唯一追加。
  */
-export function buildArtifactDocument(source: string, mountId: string, allowRequests = false): string {
+export function buildArtifactDocument(
+  source: string,
+  mountId: string,
+  allowRequests = false,
+  chrome?: GenUiChrome,
+): string {
   const host = hostScript(mountId, allowRequests)
+  const safeChrome =
+    chrome && (GEN_UI_CHROME_MODES as readonly string[]).includes(chrome) ? chrome : undefined
   return assembleSandboxDocument({
     source,
     csp: ARTIFACT_CSP,
+    ...(safeChrome ? { htmlAttrs: `data-chrome="${safeChrome}"` } : {}),
     headPrefix: allowRequests ? host : '',
     bodySuffix: allowRequests ? '' : host,
   })
@@ -124,6 +134,8 @@ export interface ArtifactFrameProps {
   }) => Promise<unknown> | unknown
   allowRequests?: boolean
   colorScheme?: ThemeTransitionTarget
+  /** 可选外壳模式：经首帧 `<html>` 注入 `data-chrome`，便于沙箱内无壳零边距/透明背景样式生效 */
+  chrome?: GenUiChrome
 }
 
 /**
@@ -145,6 +157,7 @@ export function ArtifactFrame({
   onToolCall,
   allowRequests = false,
   colorScheme,
+  chrome,
 }: ArtifactFrameProps) {
   const frameRef = useRef<HTMLIFrameElement>(null)
   const themeRequest = useRef(0)
@@ -187,8 +200,8 @@ export function ArtifactFrame({
   }, [mountId, initialHeight])
 
   const srcDoc = useMemo(
-    () => buildArtifactDocument(html, mountId, allowRequests),
-    [html, mountId, allowRequests],
+    () => buildArtifactDocument(html, mountId, allowRequests, chrome),
+    [html, mountId, allowRequests, chrome],
   )
 
   useLayoutEffect(() => {

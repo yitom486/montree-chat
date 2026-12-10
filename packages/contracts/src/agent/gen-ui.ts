@@ -50,6 +50,7 @@ export const GEN_UI_BUILTIN_TYPES = [
   'Quiz',
   'Button',
   'ActionChips',
+  'SvgVisual',
 ] as const
 
 export const GEN_UI_CHROME_MODES = ['card', 'minimal', 'bare'] as const
@@ -77,8 +78,17 @@ export type GenUiChartType = (typeof GEN_UI_CHART_TYPES)[number]
 
 export type GenUiBuiltinType = (typeof GEN_UI_BUILTIN_TYPES)[number]
 
+export interface GenUiSvgVisualProps {
+  /** 仅允许安全 SVG 矢量标签，支持 {{expr}} 0ms 插值与宿主语义 CSS 变量 */
+  svg: string
+  title?: string
+  caption?: string
+  /** 最大显示高度 px，默认 360，钳制 64..640 */
+  maxHeight?: number
+}
+
 export interface GenUiElement {
-  /** 组件类型名（内置 31 种或宿主 catalog 注册的自定义类型；未知类型渲染降级提示） */
+  /** 组件类型名（内置 33 种或宿主 catalog 注册的自定义类型；未知类型渲染降级提示） */
   type: string
   /** 纯 JSON 属性（函数/符号/原型污染键会在归一化时剥离） */
   props?: Record<string, unknown>
@@ -302,6 +312,12 @@ export function normalizeGenUiElementProps(
       next.columns = next.columns.map((col) =>
         typeof col === 'string' ? { key: col, label: col } : col,
       )
+    }
+  } else if (type === 'SvgVisual') {
+    if (next.svg === undefined) {
+      if (typeof next.code === 'string') next.svg = next.code
+      else if (typeof next.markup === 'string') next.svg = next.markup
+      else if (typeof next.content === 'string') next.svg = next.content
     }
   }
 
@@ -738,7 +754,7 @@ export const GEN_UI_BUILTIN_CATALOG_META: readonly GenUiCatalogComponentMeta[] =
   // layout
   { type: 'Stack', category: 'layout', signature: 'Stack({ direction?: "vertical"|"horizontal", gap?: "sm"|"md"|"lg", wrap?: boolean })' },
   { type: 'Grid', category: 'layout', signature: 'Grid({ columns?: 1|2|3|4, gap?: "sm"|"md"|"lg" })' },
-  { type: 'Card', category: 'layout', signature: 'Card({ title?, description? })' },
+  { type: 'Card', category: 'layout', signature: 'Card({ title?, description?, eyebrow?, tags?, detail?, defaultOpen?, tone?: "neutral"|"primary"|"success"|"warning"|"danger" })', summary: '可带眉标、标签与默认折叠点击展开的 detail 详情区' },
   { type: 'Tabs', category: 'layout', signature: 'Tabs({ id?, tabs: [{ id, label }] })', summary: 'children 按顺序与 tabs 对应' },
   { type: 'Accordion', category: 'layout', signature: 'Accordion({ items: [{ id?, title, subtitle?, badge?, content?, defaultOpen? }], multiple?: boolean })', summary: '可用 children 按顺序嵌入子组件' },
   { type: 'Stepper', category: 'layout', signature: 'Stepper({ id?, steps: [{ id?, title, subtitle?, description?, badge? }], defaultStep?: number })', summary: '可用 children 按步切换子组件，支持绑定 state 联动' },
@@ -758,6 +774,7 @@ export const GEN_UI_BUILTIN_CATALOG_META: readonly GenUiCatalogComponentMeta[] =
   { type: 'Table', category: 'data', signature: 'Table({ columns: [{ key, label, align?: "left"|"right" }], rows, sortable?: boolean })' },
   { type: 'Chart', category: 'data', signature: 'Chart({ chartType: "bar"|"stackedBar"|"horizontalBar"|"line"|"area"|"pie"|"donut"|"radar"|"scatter"|"heatmap"|"funnel"|"gauge"|"waterfall"|"treemap", title?, data, xKey?, yKey?, sizeKey?, value?, min?, max?, unit?, series?, threshold?, thresholdKey?, thresholdLabel?, height? })' },
   { type: 'Diagram', category: 'data', signature: 'Diagram({ code, title?, caption? })', summary: '原生 Mermaid 图解' },
+  { type: 'SvgVisual', category: 'data', signature: 'SvgVisual({ svg, title?, caption?, maxHeight? })', summary: '安全白名单内联矢量图（支持 {{expr}} 0ms 驱动与 var(--foreground/--muted-foreground/--border/--primary/--chart-1..5)，SVG 属性推荐单引号）' },
   { type: 'Timeline', category: 'data', signature: 'Timeline({ items: [{ title, time?, subtitle?, description?, status?: "done"|"active"|"pending" }] })' },
   { type: 'Tree', category: 'data', signature: 'Tree({ id?, items: [{ id?, label, badge?, detail?, tone?, defaultOpen?, children? }] })', summary: '可折叠层级概念/目录树，点击节点可选中写入 state' },
   { type: 'CodeBlock', category: 'data', signature: 'CodeBlock({ code, language?, title? })' },
@@ -767,7 +784,7 @@ export const GEN_UI_BUILTIN_CATALOG_META: readonly GenUiCatalogComponentMeta[] =
   { type: 'Switch', category: 'input', signature: 'Switch({ id, label, description?, defaultValue?: boolean })' },
   { type: 'Slider', category: 'input', signature: 'Slider({ id, label?, min, max, step?, defaultValue?, unit? })' },
   { type: 'Input', category: 'input', signature: 'Input({ id, label?, placeholder?, defaultValue?, multiline?: boolean })' },
-  { type: 'Checklist', category: 'input', signature: 'Checklist({ id, label?, strikethrough?: boolean, items: [{ id, label, checked?, note? }] })' },
+  { type: 'Checklist', category: 'input', signature: 'Checklist({ id, label?, showProgress?: boolean, strikethrough?: boolean, items: [{ id, label, checked?, note? }] })' },
   { type: 'Quiz', category: 'input', signature: 'Quiz({ id?, title?, questions: [{ id?, type?: "single"|"multi"|"cloze", prompt, options?, answer, explanation?, hint?, placeholder? }], allowRetry?: boolean })', summary: '端侧 0ms 即时判分与解析练习卡' },
   { type: 'Button', category: 'input', signature: 'Button({ label, action?: "submit"|"copy"|"reset"|"setState"|"callTool", payload?, toolName?, toolArgs?, resultKey?, variant?: "primary"|"secondary"|"outline"|"ghost" })' },
   { type: 'ActionChips', category: 'input', signature: 'ActionChips({ label?, stateKey?, items: [{ label, prompt?, value?, badge?, tone? }] })', summary: '横向追问/快捷视角切换胶囊条；带 stateKey 时切换本地 state，否则点击直接发送追问' },
@@ -810,7 +827,10 @@ function formatCatalogSection(entries: readonly GenUiCatalogComponentMeta[]): st
 }
 
 const GEN_UI_EXPRESSION_LINE =
-  '本地 0ms 表达式运行时：在 `computed` 定义表达式（支持 `+ - * / % < <= > >= == != && || ! ?:` 与 `has(arr,v)/count(arr)/sum/min/max/clamp/round/abs/if`），在展示文本/数值/`Table.rows`/`Chart.data` 中用 `{{expr}}` 插值，在任意元素用 `visibleWhen` 控制条件显隐。'
+  '本地 0ms 表达式运行时：在 `computed` 定义表达式（支持 `+ - * / % < <= > >= == != && || ! ?:` 与 `has(arr,v)/count(arr)/sum/min/max/clamp/round/abs/if`），在展示文本/数值/`Table.rows`/`Chart.data`/`SvgVisual.svg` 中用 `{{expr}}` 插值，在任意元素用 `visibleWhen` 控制条件显隐。'
+
+const GEN_UI_STATE_TYPE_LINE =
+  '交互控件 state 值类型速查：Slider/Stepper→number，Switch→boolean，Segmented/Tabs/Select/Tree→string，Select(multi)/Checklist→string[]。'
 
 const GEN_UI_CALL_TOOL_LINE =
   '当宿主注入 `onCallTool` 时，`Button({ action: "callTool", toolName, toolArgs?, resultKey? })` 会先对 `toolArgs` 中的 `{{expr}}` 求值并调用宿主工具，随后将返回的 `statePatch` / `resultKey` 写回本地 `state`。'
@@ -826,6 +846,7 @@ export function buildGenUiToolDescription(
     '渲染声明式交互 UI 卡片（纯展示与本地交互，不修改文件）。',
     '参数契约：`{ title, summary?, root, elements, state?, computed?, submitLabel?, targetId? }`；每个 element 为 `{ type, props?, children?, visibleWhen? }`，`children` 为子元素 ID 数组（支持嵌套对象自动拍平与常见属性别名归一化）。',
     GEN_UI_EXPRESSION_LINE,
+    GEN_UI_STATE_TYPE_LINE,
     `可用组件目录（共 ${entries.length} 种）：`,
     ...formatCatalogSection(entries),
     GEN_UI_CALL_TOOL_LINE,
@@ -845,8 +866,11 @@ export function buildGenUiInlinePrompt(
     '- 元信息行（可选）：`{"meta":{"title":"标题","summary":"可选摘要","chrome":"minimal|bare|card"}}`（内联默认 minimal 轻壳；纯胶囊条或极简微卡可用 bare 无壳）',
     '- 状态与公式行（可选）：`{"state":{"rate":8},"computed":{"years":"round(72 / rate)"}}`',
     '- 极简顺序元素行（推荐，免写 root/id/children，自动按顺序垂直排布）：`{"type":"Slider","props":{"id":"rate","label":"年化","min":1,"max":20}}`、`{"type":"Metric","props":{"label":"翻倍年数","value":"{{years}} 年"}}`',
-    '- 嵌套布局行（需 Grid/Tabs/Stepper 等容器时显式写 id/children）：`{"id":"root","type":"Grid","props":{"columns":2},"children":["a","b"]}`；删除可用 `{"op":"remove","id":"a"}`',
+    '- 嵌套布局行（Grid/Tabs/Stepper 支持单行内联 `children:[{"type":"...","props":{...}}]` 自动拍平，无需手工维护 ID；也可显式写 id/children）：`{"type":"Grid","props":{"columns":2},"children":[{"type":"Metric","props":{"label":"A","value":"1"}}]}`；删除可用 `{"op":"remove","id":"a"}`',
+    '- 黄金范例 1（零 ID 交互切换）：\n  `{"meta":{"title":"架构对比"}}`\n  `{"state":{"view":"flow"}}`\n  `{"type":"Segmented","props":{"id":"view","options":[{"value":"flow","label":"流程"},{"value":"check","label":"清单"}]}}`\n  `{"type":"Checklist","visibleWhen":"view==\'check\'","props":{"id":"c","items":["验证边界","收敛工具","补齐测试"]}}`',
+    '- 黄金范例 2（安全内联矢量图 + 0ms 滑块联动，SVG 属性用单引号）：\n  `{"state":{"pct":60},"computed":{"w":"pct * 2"}}`\n  `{"type":"Slider","props":{"id":"pct","label":"占比","min":10,"max":100,"unit":"%"}}`\n  `{"type":"SvgVisual","props":{"svg":"<svg viewBox=\'0 0 220 36\'><rect x=\'0\' y=\'8\' width=\'{{w}}\' height=\'20\' rx=\'6\' fill=\'var(--chart-1)\'/><text x=\'8\' y=\'22\' fill=\'var(--primary-foreground)\' font-size=\'11\'>{{pct}}%</text></svg>"}}`',
     GEN_UI_EXPRESSION_LINE,
+    GEN_UI_STATE_TYPE_LINE,
     `可用组件目录（共 ${entries.length} 种）：`,
     ...formatCatalogSection(entries),
     GEN_UI_CALL_TOOL_LINE,
