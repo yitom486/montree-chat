@@ -6,9 +6,9 @@
 
 ## 进行中规划（供 Agent 接手执行）
 
-- **Generative UI v2 优化方案（当前待执行 SSOT）**：[`docs/gen-ui-v2-plan.md`](./docs/gen-ui-v2-plan.md)  
-  核心思路：坚守 2+1 正交体系（不新造第 3 套围栏、不盲目膨胀组件目录），将 GenUI 从“后台表单卡片”演进为“文章级编辑排版 + 零摩擦内联交互”——分 Phase 1（修 `parseGenUiStream` 匿名容器 Bug、去 `Stepper`/`Accordion` 双边框、`Checklist` 内建进度、单源 `state` 速查与内联 `children` 拍平说明）→ Phase 2（打磨既有 `Card`/`Stepper` 编辑风 + 仅新增 1 个正交原语安全 `SvgVisual`，32→33）→ Phase 3（`ReactArtifact` 轻壳 `chrome`/`initialHeight` 瘦身 + `ArtifactFrame` 首帧注入 `data-chrome`）。`Flow`/`ConceptGrid`/`DivergingBar` 与 `sharedScope` 明确列为二期按需候选。完成后锁步发版（建议 `0.4.0`），再转交 `montree` 宿主按 `montree/docs/internal/gen-ui-v2-host-plan.md` 执行 Phase 4。
-- **v1 历史基线**：[`docs/gen-ui-evolution-plan.md`](./docs/gen-ui-evolution-plan.md)（`0.3.0` 落地，当前发布基线 `0.3.5`）。
+- **Generative UI v2 优化方案（SDK 侧 SSOT，Phases 1–3 已随 `0.4.0` 落地）**：[`docs/gen-ui-v2-plan.md`](./docs/gen-ui-v2-plan.md)  
+  核心思路：坚守 2+1 正交体系（不新造第 3 套围栏、不盲目膨胀组件目录），将 GenUI 从“后台表单卡片”演进为“文章级编辑排版 + 零摩擦内联交互”——Phases 1–3（匿名容器 Bug 修复、去 `Stepper`/`Accordion`/`SvgVisual` 双边框、`Checklist` 内建进度、`Card` 眉标/标签/点击展开 `detail`、单源 `state` 速查与黄金范例、安全内联 `SvgVisual` 32→33、`ReactArtifact` `minimal`/`bare` 轻壳与 `ArtifactFrame` 64px 矮高度+首帧 `html[data-chrome]`）均已在 `0.4.0` 发布；宿主侧 Phase 4 见 `montree/docs/internal/gen-ui-v2-host-plan.md`。`Flow`/`ConceptGrid`/`DivergingBar` 与 `sharedScope` 保留为二期按需候选。
+- **v1 历史基线**：[`docs/gen-ui-evolution-plan.md`](./docs/gen-ui-evolution-plan.md)（`0.3.0` 落地，当前发布版本 `0.4.0`）。
 
 ## 发版
 

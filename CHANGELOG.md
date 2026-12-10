@@ -2,6 +2,20 @@
 
 记录 montree-chat 各包（`@yitom/*`，五包锁步发布）的主要变更。
 
+## [0.4.0] - 2026-12-10
+
+- **Generative UI v2（Editorial Inline GenUI：流式解析修 Bug、安全内联矢量图 `SvgVisual`、零样板交互增强与 `ReactArtifact` 轻壳化）**：
+  - **Phase 1（协议修复与降编写税）**：
+    - `@yitom/contracts`：`parseGenUiStream` 引入 `hasExplicitRootId` 标记，修复顺序 JSONL 第 1 行为匿名嵌套容器时静默丢弃第 2+ 行匿名元素的 Bug；`buildGenUiToolDescription` 与 `buildGenUiInlinePrompt` 单源输出 1 行控件 `state` 值类型速查，后者同步放出容器单行内联 `children: [{ type, props }]` 自动拍平说明及 2 个 3–4 行黄金范例（`Segmented + visibleWhen` 与单引号 `SvgVisual`）。
+    - `@yitom/chat-ui`：`Stepper`、`Accordion`、`SvgVisual` 加入 `SELF_FRAMED_GEN_UI_TYPES` 消除 `minimal` 轻壳双层套娃边框；`ChecklistComp` 新增 `showProgress`（`>=3` 项默认开启），内建 `已勾 / 总数` 计数与主题微进度条。
+  - **Phase 2（既有组件编辑风打磨 + 安全白名单 `SvgVisual`，内置组件 32 → 33）**：
+    - `@yitom/contracts`：`GEN_UI_BUILTIN_TYPES` 新增 `'SvgVisual'`，导出 `GenUiSvgVisualProps` 并支持 `code`/`markup`/`content` 属性别名归一化；`Card` 元数据同步支持 `eyebrow`/`tags`/`detail`/`defaultOpen`/`tone`。
+    - `@yitom/chat-ui`：`CardComp` 支持编辑风眉标/标签与零样板点击展开 `detail` 详情区，`StepperComp` 收轻内层双框；新增纯函数 `sanitizeInlineSvg`（DOM 白名单重建、剔除 `script`/`foreignObject`/`image`/`use`/`style`/`animate*`/`on*`/外部 URL、隔离内部 `#id` 引用并自动补齐语义 CSS 变量兜底色）与 `SvgVisualComp`（支持 `{{expr}}` XML 安全转义 0ms 驱动）。
+  - **Phase 3（`ReactArtifact` 轻壳化与紧凑自适应高度）**：
+    - `@yitom/contracts`：`PresentReactArtifact` 与 `PresentHtmlArtifact` 新增可选 `chrome?: 'card' | 'minimal' | 'bare'` 与 `initialHeight?: number`（钳制 `64..640`）。
+    - `@yitom/chat-ui`：`ARTIFACT_HEIGHT_MIN` 从 `120` 降至 `64`，`ArtifactFrame` 通过 `assembleSandboxDocument` 在首帧 `<html>` 注入 `data-chrome`（零消费方编译回调签名改动）；`ReactArtifactCard` 移除占高 32px 的 `"交互界面已就绪"` 状态行，实现 `card` / `minimal` / `bare` 三档外壳与 hover/focus-within 极简图标操作条。
+  - 五个 SDK 包锁步发布为 `0.4.0`。
+
 ## [0.3.5] - 2026-12-09
 
 - **修复 `ChatMessageList` 回合中因平滑滚底或高卡片撑高误冻结分页窗的竞态**：
