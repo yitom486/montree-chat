@@ -2,6 +2,13 @@
 
 记录 montree-chat 各包（`@yitom/*`，五包锁步发布）的主要变更。
 
+## [0.4.2] - 2026-12-10
+
+- **GenUI 流式解析支持多行 JSON 与字符串换行容错，并移除自框 `Grid` 外壳**：
+  - `@yitom/contracts`：`parseGenUiStream` 升级为字符串感知的大括号平衡多行 JSON 对象提取器，并自动转义 JSON 字符串字面量内未转义的控制换行/制表符（`\n`/`\r`/`\t`），让模型书写中大型 `SvgVisual` 与多列嵌套 `Grid` 时无需强行压成单行，同时保留流式尾部静默等待与单行坏数据隔离跳过能力；`buildGenUiInlinePrompt` 同步说明支持单行或自然缩进的多行 JSON 对象。
+  - `@yitom/chat-ui`：`GenUiCard` 判定 `minimal` 轻壳去外框时，当根为 `Grid` 且所有直接子节点均为自带边框组件（如 `Card`、`Metric`、`SvgVisual` 等）时免套外层 `rounded-xl` 边框，消除多列宫格双边框套娃；含无外框子节点（如 `Text`/`Slider`）或显式 `chrome="card"` 时仍保留原有容器框。
+  - 五个 SDK 包锁步发布为 `0.4.2`。
+
 ## [0.4.1] - 2026-12-10
 
 - **修复高卡片被动撑高在回合尾包窗口误冻结分页窗的竞态**：
