@@ -476,4 +476,37 @@ describe('ChatMessageList 通用列表', () => {
     })
     expect(container.textContent).not.toContain('被冻结不显示的回复')
   })
+
+  it('回合刚结束（prompting=false）高卡片被动撑高 scrollHeight 时不冻结分页窗，晚冲刷的助手回复仍可见', async () => {
+    const base = makeMessages(12)
+    await renderList({ messages: base, prompting: false })
+    const el = viewport()
+    let scrollHeight = 1850
+    Object.defineProperty(el, 'scrollHeight', { get: () => scrollHeight, configurable: true })
+    Object.defineProperty(el, 'clientHeight', { value: 550, configurable: true })
+    await act(async () => {
+      el.scrollTop = 1300
+      el.dispatchEvent(new Event('scroll', { bubbles: true }))
+    })
+
+    // 工具卡落定且 prompting 已翻回 false，高卡片把 scrollHeight 撑高 225px，scrollTop 未上移
+    const withTool: ChatMessage[] = [
+      ...base,
+      { id: 'u-post', role: 'user', text: 'diagram:swimlane', createdAt: 3000 },
+      { id: 't-post', role: 'tool', toolCallId: 'tc-post', toolTitle: 'montree_present', toolStatus: 'completed', text: '卡', createdAt: 3001 },
+    ]
+    await renderList({ messages: withTool, prompting: false })
+    scrollHeight = 2075
+    await act(async () => {
+      el.scrollTop = 1300
+      el.dispatchEvent(new Event('scroll', { bubbles: true }))
+    })
+
+    // 紧接着尾包助手回复到达：窗口未被误冻结，回复必须可见
+    await renderList({
+      messages: [...withTool, { id: 'a-post', role: 'agent', text: 'SVG:mock|swimlane', createdAt: 3002 }],
+      prompting: false,
+    })
+    expect(container.textContent).toContain('SVG:mock|swimlane')
+  })
 })

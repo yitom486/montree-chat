@@ -347,27 +347,35 @@ export const ChatMessageList = memo(function ChatMessageList(
     }
     const inProgrammaticScroll = Date.now() < programmaticScrollUntilRef.current
     const scrolledUp = prevTop !== null && curTop < prevTop - 1
-    // 非用户上翻导致的短暂离底：
-    // 1) 新提问 / 点「回到底部」触发的平滑滚底与窗口切换尚未落稳（用户真实滚轮/触摸会立即清零该窗口）；
-    // 2) 回合进行中（streamingAny）因高卡片/图表撑高 scrollHeight 导致离底但用户并未上滑或拖滚动条上移。
-    // 这些情形不得冻结 chatWindow.start，否则本轮随后到达的助手回复会被分页窗裁在屏外。
+    // 非用户上翻导致的短暂离底（平滑滚底中或回合内高卡片撑高）不回写快照也不改窗口
     if (!near && !userScrolledUpRef.current && (inProgrammaticScroll || (streamingAnyRef.current && !scrolledUp))) {
       return
     }
-    isNearBottomRef.current = near
-    // 离底时冻结当前窗口；重新贴底才跟随新消息。
+    // 只有用户真实上翻看历史（滚轮/触摸或上拖滚动条）才冻结分页窗；
+    // 被动因高卡片/iframe 撑高 scrollHeight 导致离底但 scrollTop 未上移时（含回合刚结束的尾包窗口），
+    // 不得冻结 chatWindow.start，否则紧接着落地的助手回复会被 sliceChatWindow 裁在屏外。
+    const detachedForHistory = !near && (userScrolledUpRef.current || scrolledUp)
+    isNearBottomRef.current = !detachedForHistory
+    // 离底看历史时冻结当前窗口；重新贴底才恢复底锚跟随新消息。
     setChatWindow((prev) => {
-      const start = near ? null : prev.start ?? Math.max(0, messagesLengthRef.current - prev.count)
+      const start = detachedForHistory
+        ? prev.start ?? Math.max(0, messagesLengthRef.current - prev.count)
+        : near
+          ? null
+          : prev.start
       return start === prev.start ? prev : { ...prev, start }
     })
     // 滚动快照即通知宿主落盘：离底/贴底翻转不依赖后续 scroll 事件
     //（无位移滚轮、程序化滚动可能无事件，导致历史恢复读不到）。
     // 高频但宿主侧无订阅者重渲染，落盘由宿主 persist 节流合并。
     // 携带绑定线程 id，不临时读活动线程：切线程后本实例迟到回调仍写旧线程。
+    const pinnedSnapshot = !detachedForHistory
     onScrollSnapshotRef.current?.(threadId, {
       scrollTop: curTop,
-      pinned: near,
-      windowStart: near ? null : windowRef.current.start ?? Math.max(0, messagesLengthRef.current - windowRef.current.count),
+      pinned: pinnedSnapshot,
+      windowStart: pinnedSnapshot
+        ? null
+        : windowRef.current.start ?? Math.max(0, messagesLengthRef.current - windowRef.current.count),
       windowCount: windowRef.current.count,
     })
   }, [threadId])
