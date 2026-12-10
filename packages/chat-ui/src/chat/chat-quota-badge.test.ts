@@ -62,4 +62,28 @@ describe('ChatQuotaBadge', () => {
     expect(popover?.textContent).toContain('5 小时额度')
     expect(popover?.textContent).toContain('Pro')
   })
+
+  it('treats status=ok message-only usage neutrally while keeping unauthorized as warning alert', () => {
+    const okUsage: ChatAgentQuota = {
+      status: 'ok',
+      message: '累计已用量: 120.5K Tokens · 估算费用: $1.20',
+    }
+    expect(resolveQuotaBadgeSummary(okUsage)).toEqual({
+      pillText: '用量',
+      isAlert: false,
+      severity: 'normal',
+      windows: [],
+    })
+
+    const unauthorized: ChatAgentQuota = {
+      status: 'unauthorized',
+      message: 'OpenCode 认证失效 (HTTP 401)，请重新登录',
+    }
+    expect(resolveQuotaBadgeSummary(unauthorized)).toEqual({
+      pillText: '配额异常',
+      isAlert: true,
+      severity: 'warning',
+      windows: [],
+    })
+  })
 })

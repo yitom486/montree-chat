@@ -218,14 +218,19 @@ export function resolveQuotaBadgeSummary(
   const hasAlertStatus =
     quota.status === 'warning' ||
     quota.status === 'exhausted' ||
-    quota.status === 'banned'
+    quota.status === 'banned' ||
+    quota.status === 'unauthorized'
   const minPercent = windows.length > 0 ? Math.min(...windows.map((w) => w.percentLeft)) : null
   const isAlert = hasAlertStatus || (minPercent !== null && minPercent <= 10)
 
   let severity: QuotaSeverity = 'normal'
   if (quota.status === 'exhausted' || quota.status === 'banned' || (minPercent !== null && minPercent <= 5)) {
     severity = 'critical'
-  } else if (quota.status === 'warning' || (minPercent !== null && minPercent <= 20)) {
+  } else if (
+    quota.status === 'warning' ||
+    quota.status === 'unauthorized' ||
+    (minPercent !== null && minPercent <= 20)
+  ) {
     severity = 'warning'
   }
 
@@ -252,11 +257,29 @@ export function resolveQuotaBadgeSummary(
     }
   }
 
-  if (isAlert || quota.message) {
+  if (isAlert) {
     return {
       pillText: quota.status === 'exhausted' ? '额度耗尽' : '配额异常',
       isAlert: true,
       severity: severity === 'normal' ? 'warning' : severity,
+      windows: [],
+    }
+  }
+
+  if (quota.status === 'ok' && quota.message?.trim()) {
+    return {
+      pillText: '用量',
+      isAlert: false,
+      severity: 'normal',
+      windows: [],
+    }
+  }
+
+  if (quota.message && !quota.status) {
+    return {
+      pillText: '配额异常',
+      isAlert: true,
+      severity: 'warning',
       windows: [],
     }
   }
