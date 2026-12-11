@@ -85,4 +85,59 @@ describe('AgentPermissionCard（解耦：响应经 onRespond 回宿主）', () =
     })
     expect(onRespond).toHaveBeenCalledWith('allow-once')
   })
+
+  it('支持多请求队列分页（< 1/3 >）并在切换 requestId 后重新解锁按钮', () => {
+    const onRespond = vi.fn()
+    const onPrev = vi.fn()
+    const onNext = vi.fn()
+    act(() => {
+      root.render(
+        createElement(AgentPermissionCard, {
+          pending,
+          onRespond,
+          queueIndex: 0,
+          queueTotal: 3,
+          onPrev,
+          onNext,
+        }),
+      )
+    })
+    expect(container.textContent).toContain('1/3')
+    const nextBtn = container.querySelector<HTMLButtonElement>('button[aria-label="下一条待审批请求"]')
+    expect(nextBtn).not.toBeNull()
+    act(() => {
+      nextBtn?.click()
+    })
+    expect(onNext).toHaveBeenCalledTimes(1)
+
+    // 先点击第一条的 Allow，再切到第二条 pending2，应可继续响应
+    const firstAllow = [...container.querySelectorAll<HTMLButtonElement>('[data-testid="bui-approval-card"] button')].find(
+      (b) => b.textContent === 'Allow',
+    )!
+    act(() => {
+      firstAllow.click()
+    })
+    expect(onRespond).toHaveBeenCalledTimes(1)
+
+    act(() => {
+      root.render(
+        createElement(AgentPermissionCard, {
+          pending: { ...pending, requestId: 72, summary: '执行命令' },
+          onRespond,
+          queueIndex: 1,
+          queueTotal: 3,
+          onPrev,
+          onNext,
+        }),
+      )
+    })
+    expect(container.textContent).toContain('2/3')
+    const secondAllow = [...container.querySelectorAll<HTMLButtonElement>('[data-testid="bui-approval-card"] button')].find(
+      (b) => b.textContent === 'Allow',
+    )!
+    act(() => {
+      secondAllow.click()
+    })
+    expect(onRespond).toHaveBeenCalledTimes(2)
+  })
 })

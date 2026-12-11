@@ -17,6 +17,26 @@ export interface ChatToolLocation {
   line?: number
 }
 
+/** Agent 或工具返回的非文本标准 ACP ContentBlock（图片 / 音频 / 资源链接 / 内嵌资源）。 */
+export type ChatRichBlock =
+  | { kind: 'image'; mimeType: string; data: string; uri?: string }
+  | { kind: 'audio'; mimeType: string; data: string }
+  | {
+      kind: 'resource_link'
+      uri: string
+      name?: string
+      title?: string
+      description?: string
+      mimeType?: string
+    }
+  | {
+      kind: 'resource'
+      uri: string
+      mimeType?: string
+      text?: string
+      blobBytes?: number
+    }
+
 export interface ChatMessage {
   id: string
   role: ChatRole
@@ -36,6 +56,12 @@ export interface ChatMessage {
   toolContentText?: string
   toolDiffs?: ChatToolDiff[]
   toolLocations?: Array<{ path: string; line?: number }>
+  /** ACP ToolCallContent `{ type: "terminal", terminalId }` 列表（用于内嵌实时终端输出与终止） */
+  toolTerminalIds?: string[]
+  /** ACP ToolCallContent `{ type: "session", sessionId }` 子代理会话引用列表 */
+  toolSessionRefs?: string[]
+  /** 非文本标准 ACP ContentBlock（图片 / 音频 / 资源链接 / 内嵌资源） */
+  richBlocks?: ChatRichBlock[]
   /**
    * 回合已收尾但工具未获明确终态（结果不可知，状态保留原值）。
    * 内容解析（提议/章计划）可据此解析已落定内容；展示层仍按
@@ -43,6 +69,10 @@ export interface ChatMessage {
    */
   turnEnded?: boolean
   /** plan 卡片 */
+  planId?: string
+  planTitle?: string
+  planMarkdown?: string
+  planFilePath?: string
   planEntries?: AcpPlanEntry[]
   /** 呈现结果（enrich 挂载，卡片分发） */
   presentResult?: import('@yitom/contracts').MontreePresentResult
@@ -61,6 +91,128 @@ export function extractTextFromContent(content: unknown): string {
     if (row.content) return extractTextFromContent(row.content)
   }
   return ''
+}
+
+const MAX_RICH_BLOCKS_PER_EXTRACT = 16
+const MAX_RICH_BLOCK_DATA_CHARS = 8 * 1024 * 1024
+const MAX_RICH_RESOURCE_TEXT_CHARS = 32 * 1024
+
+function pushRichBlockFromItem(item: unknown, out: ChatRichBlock[]): void {
+  if (!item || typeof item !== 'object' || out.length >= MAX_RICH_BLOCKS_PER_EXTRACT) return
+  if (Array.isArray(item)) {
+    for (const child of item) pushRichBlockFromItem(child, out)
+    return
+  }
+  const row = item as Record<string, unknown>
+  const type = typeof row.type === 'string' ? row.type : ''
+
+  if (type === 'content' && row.content) {
+    pushRichBlockFromItem(row.content, out)
+    return
+  }
+
+  if (type === 'image') {
+    const mimeType = typeof row.mimeType === 'string' ? row.mimeType.trim() : ''
+    const data = typeof row.data === 'string' ? row.data.trim() : ''
+    const uri = typeof row.uri === 'string' && row.uri.trim() ? row.uri.trim() : undefined
+    if (mimeType.startsWith('image/') && data && data.length <= MAX_RICH_BLOCK_DATA_CHARS) {
+      out.push({ kind: 'image', mimeType, data, ...(uri ? { uri } : {}) })
+    }
+    return
+  }
+
+  if (type === 'audio') {
+    const mimeType = typeof row.mimeType === 'string' ? row.mimeType.trim() : ''
+    const data = typeof row.data === 'string' ? row.data.trim() : ''
+    if (mimeType.startsWith('audio/') && data && data.length <= MAX_RICH_BLOCK_DATA_CHARS) {
+      out.push({ kind: 'audio', mimeType, data })
+    }
+    return
+  }
+
+  if (type === 'resource_link') {
+    const uri = typeof row.uri === 'string' ? row.uri.trim() : ''
+    if (!uri) return
+    const name = typeof row.name === 'string' && row.name.trim() ? row.name.trim() : undefined
+    const title = typeof row.title === 'string' && row.title.trim() ? row.title.trim() : undefined
+    const description =
+      typeof row.description === 'string' && row.description.trim() ? row.description.trim() : undefined
+    const mimeType = typeof row.mimeType === 'string' && row.mimeType.trim() ? row.mimeType.trim() : undefined
+    out.push({
+      kind: 'resource_link',
+      uri,
+      ...(name ? { name } : {}),
+      ...(title ? { title } : {}),
+      ...(description ? { description } : {}),
+      ...(mimeType ? { mimeType } : {}),
+    })
+    return
+  }
+
+  if (type === 'resource') {
+    const res = row.resource
+    if (!res || typeof res !== 'object' || Array.isArray(res)) return
+    const rec = res as Record<string, unknown>
+    const uri = typeof rec.uri === 'string' ? rec.uri.trim() : ''
+    if (!uri) return
+    const mimeType = typeof rec.mimeType === 'string' && rec.mimeType.trim() ? rec.mimeType.trim() : undefined
+    const text =
+      typeof rec.text === 'string' && rec.text.length > 0
+        ? rec.text.slice(0, MAX_RICH_RESOURCE_TEXT_CHARS)
+        : undefined
+    const blobBytes =
+      typeof rec.blob === 'string' && rec.blob.length > 0
+        ? Math.floor((rec.blob.length * 3) / 4)
+        : undefined
+    out.push({
+      kind: 'resource',
+      uri,
+      ...(mimeType ? { mimeType } : {}),
+      ...(text !== undefined ? { text } : {}),
+      ...(blobBytes !== undefined ? { blobBytes } : {}),
+    })
+  }
+}
+
+/** 从 ACP ContentBlock（单块或数组，含 tool content 包装）提取非文本富内容块（图片/音频/资源链接/内嵌资源）。 */
+export function extractRichBlocksFromContent(content: unknown): ChatRichBlock[] {
+  const out: ChatRichBlock[] = []
+  pushRichBlockFromItem(content, out)
+  return out
+}
+
+export function parseToolTerminals(content: unknown): string[] {
+  if (!Array.isArray(content)) return []
+  const ids: string[] = []
+  const seen = new Set<string>()
+  for (const item of content) {
+    if (!item || typeof item !== 'object') continue
+    const row = item as Record<string, unknown>
+    if (row.type !== 'terminal') continue
+    const id = typeof row.terminalId === 'string' ? row.terminalId.trim() : ''
+    if (id && !seen.has(id)) {
+      seen.add(id)
+      ids.push(id)
+    }
+  }
+  return ids
+}
+
+export function parseToolSessionRefs(content: unknown): string[] {
+  if (!Array.isArray(content)) return []
+  const ids: string[] = []
+  const seen = new Set<string>()
+  for (const item of content) {
+    if (!item || typeof item !== 'object') continue
+    const row = item as Record<string, unknown>
+    if (row.type !== 'session') continue
+    const id = typeof row.sessionId === 'string' ? row.sessionId.trim() : ''
+    if (id && !seen.has(id)) {
+      seen.add(id)
+      ids.push(id)
+    }
+  }
+  return ids
 }
 
 export function parseToolDiffs(content: unknown): ChatToolDiff[] {
@@ -124,6 +276,12 @@ export function flattenToolContent(content: unknown): string {
 
     if (type === 'terminal') {
       parts.push(`终端 ${typeof row.terminalId === 'string' ? row.terminalId : ''}`.trim())
+      continue
+    }
+
+    if (type === 'session') {
+      const sid = typeof row.sessionId === 'string' ? row.sessionId.trim() : ''
+      if (sid) parts.push(`子代理会话 ${sid}`)
       continue
     }
 

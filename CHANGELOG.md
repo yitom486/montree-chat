@@ -2,6 +2,21 @@
 
 记录 montree-chat 各包（`@yitom/*`，五包锁步发布）的主要变更。
 
+## [0.5.0] - 2026-12-11
+
+- **ACP v1 协议完备化与聊天交互卡片全面增强**：
+  - `@yitom/contracts`：扩展 `AcpAuthMethod` 支持终端认证字段 `args`/`env`；扩展 `AcpContentBlock` 支持 `audio` 与 `resource`（`EmbeddedResource`）；`GenUiSpec` 与 `parseGenUiStream` 新增 `sharedScope` 同消息跨微卡共享状态域字段。
+  - `@yitom/chat-core`：`ChatMessage` 与 `ChatFeedEvent` 新增富媒体内容块 `richBlocks`（`image`/`audio`/`resource_link`/`resource`）、内嵌终端引用 `toolTerminalIds`、子会话引用 `toolSessionRefs` 以及多计划标识与 Markdown 计划元数据（`planId`/`planTitle`/`planMarkdown`/`planFilePath`）。
+  - `@yitom/chat-session`：`classifyAcpUpdate` 新增 `session-info`、`notice`、`compaction`、`compaction-summary`、`subagent`（同时兼容 ACP v1 官方 `SubagentUpdate` 与厂商扁平形状）结构化意图，并透传富媒体内容块与多计划元数据。
+  - `@yitom/chat-ui`：
+    - 新增 `MessageGenUiScopeProvider` / `useMessageGenUiScope` 支持同条助手消息内声明相同 `sharedScope` 的多张 GenUI 卡片 0ms 状态联动；
+    - 新增 `ChatRichBlocks` 渲染图片、音频、资源链接与内嵌资源；
+    - `AgentToolCallCard` 支持可点击 `toolLocations`（`onOpenLocation`）、内嵌活终端槽位（`renderEmbeddedTerminal`）与可跳转子会话链接（`onOpenSubagentSession`）；
+    - `BuiApprovalCard` 与 `AgentPermissionCard` 支持多待审批队列分页切换（`< 1/N >`）与切请求防重解锁；
+    - `ChatPlanCard` 支持 ACP v1 `PlanMarkdown` 与可点击计划文件路径；
+    - `ChatMessageBubble` / `ChatMessageList` 新增用户消息级 `onForkMessage`（从此分叉）与 `onRewindMessage`（回退至此）动作回调。
+  - 五个 SDK 包锁步发布为 `0.5.0`。
+
 ## [0.4.3] - 2026-12-10
 
 - **修复配额徽章对 `status === 'ok'` 纯用量文案误报「配额异常」**：

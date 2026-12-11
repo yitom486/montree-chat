@@ -1,5 +1,5 @@
 // Beautiful UI ApprovalCard 视觉参考，本地适配；MIT © 2026 Shane Levine，见 ../LICENSE.beautiful-ui。
-import { Check, Loader2, ShieldAlert } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Loader2, ShieldAlert } from 'lucide-react'
 // 自 `apps/desktop/src/components/agent/permission/BuiApprovalCard.tsx` 整搬（M3b 纯展示批）：
 // `Button` 改引包内 `./button`（宿主 `components/ui/button` 逐字复刻）；`cn` 改 `./cn`。
 import { Button } from './button.js'
@@ -18,6 +18,11 @@ interface BuiApprovalCardProps {
   busyId?: string | null
   busy?: boolean
   requestKey: string
+  /** 多请求排队时的 0-based 索引与总数（缺省按 1/1 静态展示） */
+  queueIndex?: number
+  queueTotal?: number
+  onPrev?: () => void
+  onNext?: () => void
   onSelect: (id: string) => void
   onCancel: () => void
 }
@@ -33,11 +38,17 @@ export function BuiApprovalCard({
   busyId,
   busy = false,
   requestKey,
+  queueIndex,
+  queueTotal,
+  onPrev,
+  onNext,
   onSelect,
   onCancel,
 }: BuiApprovalCardProps) {
   // 跨渲染幂等由调用方既有领取逻辑保证；此处仅用禁用态挡住处理中的重复点击。
   const locked = busy || busyId != null
+  const total = typeof queueTotal === 'number' && queueTotal > 1 ? queueTotal : 1
+  const currentPos = total > 1 ? Math.min(total, Math.max(1, (queueIndex ?? 0) + 1)) : 1
   return (
     <div
       role="group"
@@ -53,10 +64,39 @@ export function BuiApprovalCard({
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline justify-between gap-2">
             <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-[13px] font-medium text-foreground [overflow-wrap:anywhere]">{title}</p>
-            {/* 上游多步滚动计数器在此简化为静态：单 pending 请求无翻页语义 */}
-            <span aria-label="单个审批请求" className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
-              1/1
-            </span>
+            {total > 1 ? (
+              <div className="flex shrink-0 items-center gap-0.5 text-[11px] tabular-nums text-muted-foreground">
+                {onPrev ? (
+                  <button
+                    type="button"
+                    aria-label="上一条待审批请求"
+                    disabled={locked || currentPos <= 1}
+                    onClick={onPrev}
+                    className="inline-flex size-5 items-center justify-center rounded hover:bg-amber-500/20 disabled:opacity-40"
+                  >
+                    <ChevronLeft className="size-3" />
+                  </button>
+                ) : null}
+                <span aria-label={`第 ${currentPos} 条，共 ${total} 条审批请求`}>
+                  {currentPos}/{total}
+                </span>
+                {onNext ? (
+                  <button
+                    type="button"
+                    aria-label="下一条待审批请求"
+                    disabled={locked || currentPos >= total}
+                    onClick={onNext}
+                    className="inline-flex size-5 items-center justify-center rounded hover:bg-amber-500/20 disabled:opacity-40"
+                  >
+                    <ChevronRight className="size-3" />
+                  </button>
+                ) : null}
+              </div>
+            ) : (
+              <span aria-label="单个审批请求" className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+                1/1
+              </span>
+            )}
           </div>
           <div className="mt-2 flex flex-col gap-1">
             {options.map((option) => {

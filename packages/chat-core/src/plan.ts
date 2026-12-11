@@ -46,6 +46,36 @@ function asRequestId(value: unknown): string | number | undefined {
   return asNonEmptyString(value)
 }
 
+/** 解析 ACP `plan` / `plan_update` / `plan_removed` 中的 planId、title 与 markdown 计划字段。 */
+export function parseAcpPlanMeta(update: Record<string, unknown>): {
+  planId?: string
+  title?: string
+  markdown?: string
+  filePath?: string
+} {
+  const nested =
+    update.plan && typeof update.plan === 'object' && !Array.isArray(update.plan)
+      ? (update.plan as Record<string, unknown>)
+      : null
+  const planId = asNonEmptyString(nested?.planId ?? nested?.id ?? update.planId)
+  const title = asNonEmptyString(nested?.title ?? update.title)
+  const source = nested ?? update
+  const isMarkdownShape =
+    source.type === 'markdown' ||
+    (!Array.isArray(source.entries) && typeof source.content === 'string' && source.content.trim().length > 0)
+  const markdown =
+    isMarkdownShape && typeof source.content === 'string' && source.content.trim()
+      ? source.content
+      : undefined
+  const filePath = isMarkdownShape ? asNonEmptyString(source.path) : undefined
+  return {
+    ...(planId ? { planId } : {}),
+    ...(title ? { title } : {}),
+    ...(markdown ? { markdown } : {}),
+    ...(filePath ? { filePath } : {}),
+  }
+}
+
 /** 解析 ACP v1 `plan` / v2 `plan_update` 中的 entries */
 export function parseAcpPlanEntries(update: Record<string, unknown>): AcpPlanEntry[] {
   let raw: unknown = update.entries

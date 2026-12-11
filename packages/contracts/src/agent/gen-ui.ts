@@ -105,6 +105,8 @@ export interface GenUiSpec {
   state?: Record<string, unknown>
   /** 可选本地 0ms 衍生计算表达式映射（随控件交互实时重算，无需请求大模型） */
   computed?: Record<string, string>
+  /** 可选：同条消息内声明相同作用域名的多张 inline gen-ui 共享 state（0ms 跨卡联动） */
+  sharedScope?: string
 }
 
 export interface GenUiDiagnostic {
@@ -134,6 +136,15 @@ export interface GenUiCatalogComponentMeta {
   category: 'layout' | 'display' | 'data' | 'input' | 'custom'
   signature: string
   summary?: string
+}
+
+const GEN_UI_SHARED_SCOPE_RE = /^[a-zA-Z0-9_.:-]{1,40}$/
+
+export function normalizeGenUiSharedScope(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined
+  const trimmed = raw.trim()
+  if (!trimmed || FORBIDDEN_GEN_UI_KEYS.has(trimmed)) return undefined
+  return GEN_UI_SHARED_SCOPE_RE.test(trimmed) ? trimmed : undefined
 }
 
 export const FORBIDDEN_GEN_UI_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
@@ -640,11 +651,13 @@ export function normalizeGenUiSpec(raw: unknown): GenUiNormalizeResult {
 
   const state = sanitizeGenUiRecord(source.state)
   const computed = sanitizeGenUiComputed(source.computed)
+  const sharedScope = normalizeGenUiSharedScope(source.sharedScope)
   const spec: GenUiSpec = {
     root,
     elements,
     ...(state && Object.keys(state).length > 0 ? { state } : {}),
     ...(computed ? { computed } : {}),
+    ...(sharedScope ? { sharedScope } : {}),
   }
 
   if (utf8Bytes(JSON.stringify(spec)) > GEN_UI_MAX_BYTES) {
@@ -747,6 +760,7 @@ export function applyGenUiPatch(base: GenUiSpec, rawPatch: unknown): GenUiNormal
     elements: nextElements,
     ...(nextState && Object.keys(nextState).length > 0 ? { state: nextState } : {}),
     ...(nextComputed ? { computed: nextComputed } : {}),
+    ...(base.sharedScope ? { sharedScope: base.sharedScope } : {}),
   })
 }
 

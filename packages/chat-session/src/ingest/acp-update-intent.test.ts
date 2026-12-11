@@ -66,11 +66,10 @@ describe('classifyAcpUpdate 协议识别', () => {
     })
   })
 
-  it('已知但无 feed 表达的成员明确丢弃', () => {
+  it('已知但无有效载荷或仅走专用通道的成员不会混入正文消息', () => {
     for (const kind of [
       STD_SESSION_UPDATE_KIND.notice,
       STD_SESSION_UPDATE_KIND.compaction,
-      STD_SESSION_UPDATE_KIND.compactionSummary,
       STD_SESSION_UPDATE_KIND.subagent,
       STD_SESSION_UPDATE_KIND.currentMode,
       STD_SESSION_UPDATE_KIND.sessionInfo,
@@ -80,6 +79,112 @@ describe('classifyAcpUpdate 协议识别', () => {
         classifyAcpUpdate({ sessionUpdate: kind, content: { type: 'text', text: '不该进历史' } }),
       ).toEqual({ type: 'ignored', reason: 'no-feed-event' })
     }
+    expect(
+      classifyAcpUpdate({
+        sessionUpdate: STD_SESSION_UPDATE_KIND.compactionSummary,
+        content: { type: 'text', text: '压缩摘要片段' },
+      }),
+    ).toEqual({ type: 'compaction-summary', text: '压缩摘要片段' })
+  })
+
+  it('结构化解析 session_info / notice / compaction / subagent 与富媒体内容块', () => {
+    expect(
+      classifyAcpUpdate({
+        sessionUpdate: STD_SESSION_UPDATE_KIND.sessionInfo,
+        title: '重构 ACP 能力',
+        updatedAt: '2026-12-11T00:00:00Z',
+      }),
+    ).toEqual({
+      type: 'session-info',
+      title: '重构 ACP 能力',
+      updatedAt: '2026-12-11T00:00:00Z',
+    })
+
+    expect(
+      classifyAcpUpdate({
+        sessionUpdate: STD_SESSION_UPDATE_KIND.notice,
+        severity: 'warning',
+        title: '上下文接近上限',
+        description: '建议执行压缩',
+      }),
+    ).toEqual({
+      type: 'notice',
+      notice: {
+        severity: 'warning',
+        title: '上下文接近上限',
+        description: '建议执行压缩',
+      },
+    })
+
+    expect(
+      classifyAcpUpdate({
+        sessionUpdate: STD_SESSION_UPDATE_KIND.compaction,
+        compactionId: 'cmp-1',
+        status: 'completed',
+        summary: [{ type: 'text', text: '已保留核心结论' }],
+      }),
+    ).toEqual({
+      type: 'compaction',
+      compaction: {
+        compactionId: 'cmp-1',
+        status: 'completed',
+        summaryText: '已保留核心结论',
+      },
+    })
+
+    // ACP v1 官方 SubagentUpdate 形状（含嵌套 StateUpdate）
+    expect(
+      classifyAcpUpdate({
+        sessionUpdate: STD_SESSION_UPDATE_KIND.subagent,
+        sessionId: 'sub-1',
+        title: '代码审计助手',
+        description: '扫描权限路径',
+        state: { state: 'requires_action' },
+      }),
+    ).toEqual({
+      type: 'subagent',
+      subagent: {
+        agentId: 'sub-1',
+        sessionId: 'sub-1',
+        label: '代码审计助手',
+        summary: '扫描权限路径',
+        state: 'requires_action',
+      },
+    })
+
+    // 兼容历史厂商扁平形状
+    expect(
+      classifyAcpUpdate({
+        sessionUpdate: STD_SESSION_UPDATE_KIND.subagent,
+        agentId: 'worker-2',
+        label: '测试执行器',
+        state: 'completed',
+      }),
+    ).toEqual({
+      type: 'subagent',
+      subagent: {
+        agentId: 'worker-2',
+        label: '测试执行器',
+        state: 'completed',
+      },
+    })
+
+    // 富媒体消息块（无纯文本时也能保留 richBlocks）
+    expect(
+      classifyAcpUpdate({
+        sessionUpdate: STD_SESSION_UPDATE_KIND.agentMessage,
+        content: {
+          type: 'image',
+          data: 'iVBORw0KGgo=',
+          mimeType: 'image/png',
+        },
+      }),
+    ).toEqual({
+      type: 'text',
+      role: 'agent',
+      text: '',
+      richBlocks: [{ kind: 'image', data: 'iVBORw0KGgo=', mimeType: 'image/png' }],
+    })
   })
 
   it('模型配置两种写法都不进 feed', () => {

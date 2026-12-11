@@ -43,11 +43,63 @@ describe('agy 思考与工具协议集成', () => {
     expect(seen).toEqual(['future_kind'])
   })
 
-  it('plan_removed 产出 plan-remove 事件；压缩摘要不再污染正文', () => {
-    expect(mapSessionUpdate({ sessionUpdate: 'plan_removed', planId: 'p1' })).toEqual([{ type: 'plan-remove' }])
+  it('plan_removed 产出带 planId 的 plan-remove 事件；压缩摘要不再污染正文', () => {
+    expect(mapSessionUpdate({ sessionUpdate: 'plan_removed', planId: 'p1' })).toEqual([
+      { type: 'plan-remove', planId: 'p1' },
+    ])
     expect(mapSessionUpdate({ sessionUpdate: 'compaction_summary_chunk', content: { type: 'text', text: '摘要' } })).toEqual([])
     expect(mapSessionUpdate({ sessionUpdate: 'compaction_update', status: 'completed' })).toEqual([])
     expect(mapSessionUpdate({ sessionUpdate: 'notice', title: 't', description: 'd' })).toEqual([])
+  })
+
+  it('支持多计划 planId、PlanMarkdown 以及 tool_call terminal/session/richBlocks', () => {
+    let feed: ChatFeedState = { messages: [], turnSettled: false }
+    const ingest = (update: unknown) => {
+      for (const event of mapSessionUpdate(update)) feed = applyChatEvent(feed, event)
+    }
+    ingest({
+      sessionUpdate: 'plan_update',
+      planId: 'p-md',
+      title: '架构重构计划',
+      content: '## 阶段 1\n- 补全 ACP',
+      path: '/workspace/PLAN.md',
+    })
+    expect(feed.messages).toHaveLength(1)
+    expect(feed.messages[0]).toMatchObject({
+      role: 'plan',
+      planId: 'p-md',
+      planTitle: '架构重构计划',
+      planMarkdown: '## 阶段 1\n- 补全 ACP',
+      planFilePath: '/workspace/PLAN.md',
+    })
+
+    ingest({
+      sessionUpdate: 'plan_update',
+      planId: 'p-items',
+      entries: [{ id: 's1', content: '步骤一', status: 'in_progress' }],
+    })
+    expect(feed.messages.filter((m) => m.role === 'plan')).toHaveLength(2)
+
+    ingest({ sessionUpdate: 'plan_removed', planId: 'p-md' })
+    expect(feed.messages.filter((m) => m.role === 'plan')).toHaveLength(1)
+    expect(feed.messages.find((m) => m.role === 'plan')?.planId).toBe('p-items')
+
+    ingest({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'tc-rich',
+      status: 'completed',
+      content: [
+        { type: 'terminal', terminalId: 'term-9' },
+        { type: 'session', sessionId: 'sub-42' },
+        { type: 'content', content: { type: 'resource_link', uri: 'file:///workspace/a.ts', name: 'a.ts' } },
+      ],
+    })
+    const toolMsg = feed.messages.find((m) => m.toolCallId === 'tc-rich')
+    expect(toolMsg?.toolTerminalIds).toEqual(['term-9'])
+    expect(toolMsg?.toolSessionRefs).toEqual(['sub-42'])
+    expect(toolMsg?.richBlocks).toEqual([
+      { kind: 'resource_link', uri: 'file:///workspace/a.ts', name: 'a.ts' },
+    ])
   })
 
   it('session_message 系列转 agent 文本；subagent 更新丢弃', () => {

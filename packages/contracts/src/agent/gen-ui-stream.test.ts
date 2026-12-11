@@ -220,4 +220,22 @@ describe('parseGenUiStream', () => {
     expect(recovered.spec?.elements.ok?.type).toBe('Metric')
     expect(recovered.diagnostics.some((d) => d.path === 'line:2')).toBe(true)
   })
+
+  it('propagates valid meta.sharedScope into normalized spec and rejects invalid scopes', () => {
+    const valid = [
+      '{"meta":{"title":"跨卡联动","sharedScope":"arch-view"}}',
+      '{"type":"Text","props":{"content":"ok"}}',
+    ].join('\n')
+    const validRes = parseGenUiStream(valid, { closed: true })
+    expect(validRes.failed).toBe(false)
+    expect(validRes.spec?.sharedScope).toBe('arch-view')
+
+    const invalid = [
+      '{"meta":{"title":"非法作用域","sharedScope":"bad scope!"}}',
+      '{"type":"Text","props":{"content":"ok"}}',
+    ].join('\n')
+    const invalidRes = parseGenUiStream(invalid, { closed: true })
+    expect(invalidRes.failed).toBe(false)
+    expect(invalidRes.spec?.sharedScope).toBeUndefined()
+  })
 })

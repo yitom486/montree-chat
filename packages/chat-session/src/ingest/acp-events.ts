@@ -1,11 +1,15 @@
 import {
+  extractRichBlocksFromContent,
   extractTextFromContent,
   flattenToolContent,
   parseToolDiffs,
   parseToolLocations,
+  parseToolSessionRefs,
+  parseToolTerminals,
   toolUpdateContentText,
   parseToolCallMetadata,
   parseAcpPlanEntries,
+  parseAcpPlanMeta,
   summarizePlanProgress,
   type ChatFeedEvent,
   type ChatFeedToolCall,
@@ -62,7 +66,15 @@ function buildToolFeedCall(update: Record<string, unknown>): ChatFeedToolCall | 
   if (status !== undefined) call.status = status
   const contentText = toolUpdateContentText(update)
   if (contentText !== undefined) call.contentText = contentText
-  if ('content' in update) call.diffs = parseToolDiffs(update.content)
+  if ('content' in update) {
+    call.diffs = parseToolDiffs(update.content)
+    const terminalIds = parseToolTerminals(update.content)
+    if (terminalIds.length > 0) call.terminalIds = terminalIds
+    const sessionRefs = parseToolSessionRefs(update.content)
+    if (sessionRefs.length > 0) call.sessionRefs = sessionRefs
+    const richBlocks = extractRichBlocksFromContent(update.content)
+    if (richBlocks.length > 0) call.richBlocks = richBlocks
+  }
   if ('locations' in update) call.locations = parseToolLocations(update.locations)
   return call
 }
@@ -145,13 +157,15 @@ export function mapSessionUpdate(update: unknown, onUnknownKind?: (kind: string)
     case STD_SESSION_UPDATE_KIND.agentMessage:
     case STD_SESSION_UPDATE_KIND.agentThought:
     case STD_SESSION_UPDATE_KIND.userMessage: {
-      const text = extractTextFromContent((std as { content?: unknown }).content)
-      if (!text) return []
+      const content = (std as { content?: unknown }).content
+      const text = extractTextFromContent(content)
+      const richBlocks = extractRichBlocksFromContent(content)
+      if (!text && richBlocks.length === 0) return []
       const role =
         std.sessionUpdate === STD_SESSION_UPDATE_KIND.agentThought ? ('thought' as const)
         : std.sessionUpdate === STD_SESSION_UPDATE_KIND.userMessage ? ('user' as const)
         : ('agent' as const)
-      return [{ type: 'text-chunk', role, text }]
+      return [{ type: 'text-chunk', role, text, ...(richBlocks.length > 0 ? { richBlocks } : {}) }]
     }
 
     case STD_SESSION_UPDATE_KIND.toolCall:
@@ -166,20 +180,34 @@ export function mapSessionUpdate(update: unknown, onUnknownKind?: (kind: string)
     case STD_SESSION_UPDATE_KIND.plan:
     case STD_SESSION_UPDATE_KIND.planUpdate: {
       const entries = parseAcpPlanEntries(row)
+      const meta = parseAcpPlanMeta(row)
       const summary = summarizePlanProgress(entries)
-      return [{ type: 'plan', entries, active: summary.active }]
+      return [
+        {
+          type: 'plan',
+          entries,
+          active: summary.active,
+          ...(meta.planId ? { planId: meta.planId } : {}),
+          ...(meta.title ? { title: meta.title } : {}),
+          ...(meta.markdown ? { markdown: meta.markdown } : {}),
+          ...(meta.filePath ? { filePath: meta.filePath } : {}),
+        },
+      ]
     }
 
     case STD_SESSION_UPDATE_KIND.planRemoved: {
-      return [{ type: 'plan-remove' }]
+      const meta = parseAcpPlanMeta(row)
+      return [{ type: 'plan-remove', ...(meta.planId ? { planId: meta.planId } : {}) }]
     }
 
     case STD_SESSION_UPDATE_KIND.sessionMessage:
     case STD_SESSION_UPDATE_KIND.sessionMessageChunk: {
-      // transcript 正文（含子会话）：不吞，转 agent 文本。
-      const text = extractTextFromContent((std as { content?: unknown }).content)
-      if (!text) return []
-      return [{ type: 'text-chunk', role: 'agent', text }]
+      // transcript 正文（含子会话）：不吞，转 agent 文本与富块。
+      const content = (std as { content?: unknown }).content
+      const text = extractTextFromContent(content)
+      const richBlocks = extractRichBlocksFromContent(content)
+      if (!text && richBlocks.length === 0) return []
+      return [{ type: 'text-chunk', role: 'agent', text, ...(richBlocks.length > 0 ? { richBlocks } : {}) }]
     }
 
     case STD_SESSION_UPDATE_KIND.configOption:

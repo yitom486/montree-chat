@@ -3,6 +3,8 @@ import type {
   ChatCardHostActionMeta,
   ChatCardToolCallRequest,
   ChatCardUiContextSnapshot,
+  ChatMessage,
+  ChatToolLocation,
   GenerativeSubmitPayload,
 } from '@yitom/chat-core'
 import type { PresentGenUi, PresentGenUiPatchEnvelope } from '@yitom/contracts'
@@ -168,6 +170,27 @@ export interface ChatUiContextValue {
    * 一次注入外链打开、宿主本地动作、工具调用与轻状态模型上下文同步。
    */
   cardHostBridge?: ChatCardHostBridge
+  /**
+   * 点击工具调用或资源链接中的文件路径/行号定位时回调（用于跳转编辑器或打开文件）。
+   */
+  onOpenLocation?: (location: ChatToolLocation) => void
+  /**
+   * 渲染工具调用内嵌的实时 ACP 终端输出（`ToolCallContent` `{ type: "terminal", terminalId }`）。
+   */
+  renderEmbeddedTerminal?: (terminalId: string, message: ChatMessage) => ReactNode
+  /**
+   * 点击工具调用或计划中引用的子代理会话（`{ type: "session", sessionId }`）时回调。
+   */
+  onOpenSubagentSession?: (sessionId: string) => void
+  /**
+   * 多待审批队列翻页上下文（单请求时可省略，默认展示 1/1）。
+   */
+  permissionQueue?: {
+    index: number
+    total: number
+    onPrev?: () => void
+    onNext?: () => void
+  }
 }
 
 const ChatUiContext = createContext<ChatUiContextValue>({})

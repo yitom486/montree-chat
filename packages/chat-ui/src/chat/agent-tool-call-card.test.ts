@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { act, createElement } from 'react'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AgentToolCallCard } from './agent-tool-call-card.js'
+import { ChatUiProvider } from './chat-ui-context.js'
 import type { ChatMessage as AcpChatMessage } from '@yitom/chat-core'
 import type { AgentApprovalPending } from './agent-permission-card.js'
 
@@ -159,5 +160,59 @@ describe('AgentToolCallCard（社区 Tool 外壳）', () => {
     render(tool({ toolStatus: 'in_progress', streaming: false }))
     expect(container.textContent).toContain('状态未知')
     expect(headerExpanded()).toBe(false)
+  })
+
+  it('支持可点击文件定位、内嵌终端槽位、子会话跳转与富媒体内容块', () => {
+    const onOpenLocation = vi.fn()
+    const onOpenSubagentSession = vi.fn()
+    const renderEmbeddedTerminal = vi.fn((terminalId: string) =>
+      createElement('div', { 'data-testid': 'mock-terminal' }, `TERM:${terminalId}`),
+    )
+
+    act(() => {
+      root.render(
+        createElement(ChatUiProvider, {
+          value: { onOpenLocation, onOpenSubagentSession, renderEmbeddedTerminal },
+          children: createElement(AgentToolCallCard, {
+            message: tool({
+              toolContentText: '终端 term-77',
+              toolLocations: [{ path: '/workspace/src/app.ts', line: 42 }],
+              toolTerminalIds: ['term-77'],
+              toolSessionRefs: ['sub-session-1'],
+              richBlocks: [
+                {
+                  kind: 'resource',
+                  uri: 'file:///workspace/notes.md',
+                  text: '# Notes',
+                  mimeType: 'text/markdown',
+                },
+              ],
+            }),
+            detailsOnly: true,
+          }),
+        }),
+      )
+    })
+
+    const locBtn = container.querySelector<HTMLButtonElement>('[data-testid="tool-location-link"]')
+    expect(locBtn?.textContent).toContain('app.ts:42')
+    act(() => {
+      locBtn?.click()
+    })
+    expect(onOpenLocation).toHaveBeenCalledWith({ path: '/workspace/src/app.ts', line: 42 })
+
+    expect(container.querySelector('[data-testid="mock-terminal"]')?.textContent).toBe('TERM:term-77')
+    // 当有 renderEmbeddedTerminal 时抑制冗余 "终端 term-77" 占位文本
+    expect(container.textContent).not.toContain('终端 term-77')
+
+    const subBtn = container.querySelector<HTMLButtonElement>('[data-testid="tool-subagent-link"]')
+    expect(subBtn?.getAttribute('title')).toBe('子代理会话：sub-session-1')
+    act(() => {
+      subBtn?.click()
+    })
+    expect(onOpenSubagentSession).toHaveBeenCalledWith('sub-session-1')
+
+    expect(container.querySelector('[data-testid="chat-rich-blocks"]')).not.toBeNull()
+    expect(container.textContent).toContain('notes.md')
   })
 })

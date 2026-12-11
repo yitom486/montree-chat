@@ -4,7 +4,13 @@ import {
   STD_SESSION_UPDATE_KIND,
   type StandardSessionUpdateKind,
 } from './acp-events.js'
-import { flattenToolContent, type AcpPlanEntry, type ChatFeedToolCall } from '@yitom/chat-core'
+import {
+  extractTextFromContent,
+  flattenToolContent,
+  type AcpPlanEntry,
+  type ChatFeedToolCall,
+  type ChatRichBlock,
+} from '@yitom/chat-core'
 import { MONTREE_SETTLE_COMPLETE_KIND } from '@yitom/contracts'
 
 /**
@@ -42,19 +48,57 @@ export type AcpUpdateIgnoreReason =
   | 'vendor-tool-chunk-empty'
   | 'no-feed-event'
 
+export interface AcpNormalizedSubagentUpdate {
+  /** 标准 ACP `SubagentUpdate.sessionId` 或旧方言 `agentId` */
+  agentId: string
+  sessionId?: string
+  state: 'running' | 'completed' | 'failed' | 'cancelled' | 'requires_action'
+  label?: string
+  summary?: string
+  error?: string
+  cwd?: string
+}
+
+export interface AcpNormalizedNotice {
+  severity: 'info' | 'warning' | 'error'
+  title: string
+  description?: string
+}
+
+export interface AcpNormalizedCompaction {
+  compactionId?: string
+  status: 'in_progress' | 'completed' | 'failed' | 'cancelled'
+  summaryText?: string
+  error?: string
+}
+
 /** 单条 session/update 的归约意图；宿主 switch 后各写各的状态，互不串位。 */
 export type AcpUpdateIntent =
   | { type: 'settle-complete' }
   | { type: 'ignored'; reason: AcpUpdateIgnoreReason; unknownKind?: string }
   | { type: 'tool-content-chunk'; toolCallId: string; text: string }
   | { type: 'usage'; usage: AcpThreadUsage }
+  | { type: 'session-info'; title?: string | null; updatedAt?: string | null }
+  | { type: 'notice'; notice: AcpNormalizedNotice }
+  | { type: 'compaction'; compaction: AcpNormalizedCompaction }
+  | { type: 'compaction-summary'; compactionId?: string; text: string }
+  | { type: 'subagent'; subagent: AcpNormalizedSubagentUpdate }
   | { type: 'tool-call'; call?: ChatFeedToolCall; toolCallId?: string }
-  | { type: 'plan'; entries: AcpPlanEntry[]; active: boolean }
-  | { type: 'plan-remove' }
+  | {
+      type: 'plan'
+      entries: AcpPlanEntry[]
+      active: boolean
+      planId?: string
+      title?: string
+      markdown?: string
+      filePath?: string
+    }
+  | { type: 'plan-remove'; planId?: string }
   | {
       type: 'text'
       role: 'agent' | 'thought' | 'user'
       text: string
+      richBlocks?: ChatRichBlock[]
       /** 非表成员的原始 kind（宿主留痕用；表成员恒缺省）。 */
       unknownKind?: string
     }
@@ -123,6 +167,116 @@ export function normalizeUsageUpdate(update: Record<string, unknown>): AcpThread
   }
 }
 
+function normalizeNoticeUpdate(row: Record<string, unknown>): AcpNormalizedNotice | undefined {
+  const title = typeof row.title === 'string' && row.title.trim()
+    ? row.title.trim()
+    : typeof row.message === 'string' && row.message.trim()
+      ? row.message.trim()
+      : ''
+  if (!title) return undefined
+  const description = typeof row.description === 'string' && row.description.trim()
+    ? row.description.trim()
+    : undefined
+  const rawSeverity = typeof row.severity === 'string'
+    ? row.severity.trim().toLowerCase()
+    : typeof row.level === 'string'
+      ? row.level.trim().toLowerCase()
+      : 'info'
+  const severity: AcpNormalizedNotice['severity'] =
+    rawSeverity === 'error'
+      ? 'error'
+      : rawSeverity === 'warning' || rawSeverity === 'warn'
+        ? 'warning'
+        : 'info'
+  return { severity, title, ...(description ? { description } : {}) }
+}
+
+function normalizeCompactionUpdate(row: Record<string, unknown>): AcpNormalizedCompaction | undefined {
+  const rawStatus = typeof row.status === 'string' ? row.status.trim().toLowerCase() : ''
+  if (!rawStatus) return undefined
+  const status: AcpNormalizedCompaction['status'] =
+    rawStatus === 'completed' || rawStatus === 'done'
+      ? 'completed'
+      : rawStatus === 'failed' || rawStatus === 'error'
+        ? 'failed'
+        : rawStatus === 'cancelled' || rawStatus === 'canceled'
+          ? 'cancelled'
+          : 'in_progress'
+  const compactionId = typeof row.compactionId === 'string' && row.compactionId.trim()
+    ? row.compactionId.trim()
+    : undefined
+  const summaryText = row.summary ? extractTextFromContent(row.summary).trim() || undefined : undefined
+  const error = typeof row.error === 'string' && row.error.trim() ? row.error.trim() : undefined
+  return {
+    ...(compactionId ? { compactionId } : {}),
+    status,
+    ...(summaryText ? { summaryText } : {}),
+    ...(error ? { error } : {}),
+  }
+}
+
+function normalizeSubagentUpdate(row: Record<string, unknown>): AcpNormalizedSubagentUpdate | undefined {
+  const sessionId = typeof row.sessionId === 'string' && row.sessionId.trim() ? row.sessionId.trim() : undefined
+  const legacyAgentId = typeof row.agentId === 'string' && row.agentId.trim() ? row.agentId.trim() : undefined
+  const agentId = sessionId ?? legacyAgentId
+  if (!agentId) return undefined
+
+  let state: AcpNormalizedSubagentUpdate['state'] = 'running'
+  let error = typeof row.error === 'string' && row.error.trim() ? row.error.trim() : undefined
+  const rawState = row.state
+  if (typeof rawState === 'string') {
+    if (
+      rawState === 'running' ||
+      rawState === 'completed' ||
+      rawState === 'failed' ||
+      rawState === 'cancelled' ||
+      rawState === 'requires_action'
+    ) {
+      state = rawState
+    } else if (rawState === 'idle') {
+      state = 'completed'
+    }
+  } else if (rawState && typeof rawState === 'object' && !Array.isArray(rawState)) {
+    const st = rawState as Record<string, unknown>
+    const kind = typeof st.state === 'string' ? st.state : ''
+    if (kind === 'requires_action') {
+      state = 'requires_action'
+    } else if (kind === 'idle') {
+      const stopReason = typeof st.stopReason === 'string' ? st.stopReason : ''
+      if (stopReason === 'error') {
+        state = 'failed'
+        if (!error && typeof st.message === 'string' && st.message.trim()) {
+          error = st.message.trim()
+        }
+      } else if (stopReason === 'cancelled') {
+        state = 'cancelled'
+      } else {
+        state = 'completed'
+      }
+    } else if (kind === 'running') {
+      state = 'running'
+    }
+  }
+
+  const label =
+    (typeof row.title === 'string' && row.title.trim() ? row.title.trim() : undefined) ??
+    (typeof row.label === 'string' && row.label.trim() ? row.label.trim() : undefined)
+  const summary =
+    (typeof row.description === 'string' && row.description.trim() ? row.description.trim() : undefined) ??
+    (typeof row.summary === 'string' && row.summary.trim() ? row.summary.trim() : undefined)
+  const cwd = typeof row.cwd === 'string' && row.cwd.trim() ? row.cwd.trim() : undefined
+
+  return {
+    agentId,
+    ...(sessionId ? { sessionId } : {}),
+    state,
+    ...(label ? { label } : {}),
+    ...(summary ? { summary } : {}),
+    ...(error ? { error } : {}),
+    ...(cwd ? { cwd } : {}),
+  }
+}
+
 /** 单条 ACP session/update → 一个宿主意图（同一事件只会被应用一次）。 */
 export function classifyAcpUpdate(update: unknown): AcpUpdateIntent {
   const row = asRecord(update)
@@ -152,6 +306,44 @@ export function classifyAcpUpdate(update: unknown): AcpUpdateIntent {
     return usage
       ? { type: 'usage', usage }
       : { type: 'ignored', reason: 'usage-incomplete' }
+  }
+
+  // session_info_update：会话标题 / 活跃时间同步（不进消息流）
+  if (kind === STD_SESSION_UPDATE_KIND.sessionInfo) {
+    const hasTitle = 'title' in row && (typeof row.title === 'string' || row.title === null)
+    const hasUpdatedAt = 'updatedAt' in row && (typeof row.updatedAt === 'string' || row.updatedAt === null)
+    if (!hasTitle && !hasUpdatedAt) return { type: 'ignored', reason: 'no-feed-event' }
+    return {
+      type: 'session-info',
+      ...(hasTitle ? { title: row.title as string | null } : {}),
+      ...(hasUpdatedAt ? { updatedAt: row.updatedAt as string | null } : {}),
+    }
+  }
+
+  // 标准 ACP notice：用户可见瞬态通知（不进聊天历史）
+  if (kind === STD_SESSION_UPDATE_KIND.notice) {
+    const notice = normalizeNoticeUpdate(row)
+    return notice ? { type: 'notice', notice } : { type: 'ignored', reason: 'no-feed-event' }
+  }
+
+  // 标准 ACP compaction_update / compaction_summary_chunk
+  if (kind === STD_SESSION_UPDATE_KIND.compaction) {
+    const compaction = normalizeCompactionUpdate(row)
+    return compaction ? { type: 'compaction', compaction } : { type: 'ignored', reason: 'no-feed-event' }
+  }
+  if (kind === STD_SESSION_UPDATE_KIND.compactionSummary) {
+    const text = extractTextFromContent(row.content)
+    if (!text) return { type: 'ignored', reason: 'no-feed-event' }
+    const compactionId = typeof row.compactionId === 'string' && row.compactionId.trim()
+      ? row.compactionId.trim()
+      : undefined
+    return { type: 'compaction-summary', ...(compactionId ? { compactionId } : {}), text }
+  }
+
+  // 标准 ACP subagent_update（兼容官方 sessionId/title/StateUpdate 与旧方言 agentId/label）
+  if (kind === STD_SESSION_UPDATE_KIND.subagent) {
+    const subagent = normalizeSubagentUpdate(row)
+    return subagent ? { type: 'subagent', subagent } : { type: 'ignored', reason: 'no-feed-event' }
   }
 
   // 工具双拼/内容分块：有 id 走包 mapper 的干净 call；无 id 仍需落意图（快照旁路）。
@@ -184,12 +376,21 @@ export function classifyAcpUpdate(update: unknown): AcpUpdateIntent {
         type: 'text',
         role: event.role,
         text: event.text,
+        ...(event.richBlocks?.length ? { richBlocks: event.richBlocks } : {}),
         ...(unknownKind !== undefined ? { unknownKind } : {}),
       }
     case 'plan':
-      return { type: 'plan', entries: event.entries, active: event.active }
+      return {
+        type: 'plan',
+        entries: event.entries,
+        active: event.active,
+        ...(event.planId ? { planId: event.planId } : {}),
+        ...(event.title ? { title: event.title } : {}),
+        ...(event.markdown ? { markdown: event.markdown } : {}),
+        ...(event.filePath ? { filePath: event.filePath } : {}),
+      }
     case 'plan-remove':
-      return { type: 'plan-remove' }
+      return { type: 'plan-remove', ...(event.planId ? { planId: event.planId } : {}) }
     case 'tool-call':
       return { type: 'tool-call', call: event.call, toolCallId: event.call.toolCallId }
     // 其余 feed 事件不由 session/update 产出（生命周期/回滚由宿主动作驱动）。

@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { BuiApprovalCard } from '../primitives/BuiApprovalCard.js'
 import { cn } from '../primitives/cn.js'
+import { useChatUiContext } from './chat-ui-context.js'
 
 /**
  * 审批选项视图（与宿主 `AcpPermissionOptionView` 同形，包内重声明以断 `@/` 依赖）。
@@ -31,6 +32,10 @@ export interface AgentPermissionCardProps {
   onRespond: (optionId: string | null) => void
   /** 嵌在工具卡内时更紧凑 */
   compact?: boolean
+  queueIndex?: number
+  queueTotal?: number
+  onPrev?: () => void
+  onNext?: () => void
   className?: string
 }
 
@@ -43,14 +48,24 @@ export function AgentPermissionCard({
   pending,
   onRespond,
   compact = false,
+  queueIndex,
+  queueTotal,
+  onPrev,
+  onNext,
   className,
 }: AgentPermissionCardProps) {
-  // 同卡防重：同一次挂载只允许触发一次（React 状态异步到达前连点也只认第一次）。
-  // 跨卡幂等（双面板镜像/旧请求）由宿主 onRespond 实现保证，此处只挡重复点击。
+  const { permissionQueue } = useChatUiContext()
+  // 同卡防重：同一次请求只允许触发一次（requestId 变化时重置，支持队列翻页/下一条连续审批）。
   const claimedRef = useRef(false)
   // 本卡视觉态：选中与发送中
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
+
+  useEffect(() => {
+    claimedRef.current = false
+    setSelectedId(null)
+    setBusyId(null)
+  }, [pending.requestId])
 
   const respond = (option: AgentApprovalOption | null) => {
     if (claimedRef.current) return
@@ -82,6 +97,10 @@ export function AgentPermissionCard({
         busyId={busyId}
         busy={busyId != null}
         requestKey={String(pending.requestId)}
+        queueIndex={queueIndex ?? permissionQueue?.index}
+        queueTotal={queueTotal ?? permissionQueue?.total}
+        onPrev={onPrev ?? permissionQueue?.onPrev}
+        onNext={onNext ?? permissionQueue?.onNext}
         onSelect={(id) => respond(optionById(options, id))}
         onCancel={() => respond(null)}
       />

@@ -257,4 +257,52 @@ describe('ChatMessageBubble', () => {
     })
     expect(written[0]).toBe('先看下方核心指标：\n\n[交互卡片：内联流式指标]')
   })
+
+  it('用户消息支持分叉会话与回退至此回调，助手消息渲染 richBlocks', () => {
+    const onForkMessage = vi.fn()
+    const onRewindMessage = vi.fn()
+    const userMsg: AcpChatMessage = {
+      id: 'user-fork-1',
+      role: 'user',
+      text: '从此分叉',
+      createdAt: Date.now(),
+    }
+    act(() => {
+      root.render(
+        createElement(ChatMessageBubble, {
+          message: userMsg,
+          pendingPermission: null,
+          onForkMessage,
+          onRewindMessage,
+        }),
+      )
+    })
+    const forkBtn = container.querySelector<HTMLButtonElement>('button[aria-label="从此处分支对话"]')
+    const rewindBtn = container.querySelector<HTMLButtonElement>('button[aria-label="回退到此轮之前"]')
+    expect(forkBtn).not.toBeNull()
+    expect(rewindBtn).not.toBeNull()
+    act(() => {
+      forkBtn?.click()
+      rewindBtn?.click()
+    })
+    expect(onForkMessage).toHaveBeenCalledWith(userMsg)
+    expect(onRewindMessage).toHaveBeenCalledWith(userMsg)
+
+    const richAgent: AcpChatMessage = {
+      id: 'agent-rich-1',
+      role: 'agent',
+      text: '',
+      createdAt: Date.now(),
+      richBlocks: [
+        { kind: 'audio', data: 'UklGRg==', mimeType: 'audio/wav' },
+        { kind: 'resource_link', uri: 'file:///workspace/demo.md', name: 'demo.md' },
+      ],
+    }
+    act(() => {
+      root.render(createElement(ChatMessageBubble, { message: richAgent, pendingPermission: null }))
+    })
+    expect(container.querySelector('[data-testid="chat-rich-blocks"]')).not.toBeNull()
+    expect(container.querySelector('audio')).not.toBeNull()
+    expect(container.textContent).toContain('demo.md')
+  })
 })

@@ -1,4 +1,4 @@
-import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Component, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { LayoutGrid, PanelRightOpen } from 'lucide-react'
 import {
   COMPONENT_UI_MAX_SUBMIT_BYTES,
@@ -20,6 +20,7 @@ import {
 } from '../primitives/result-card.js'
 import { DEFAULT_GEN_UI_CATALOG } from './gen-ui-catalog.js'
 import { evaluateGenUiComputed, evaluateGenUiCondition, resolveGenUiValue } from './gen-ui-expr.js'
+import { useMessageGenUiScope } from '../chat/chat-gen-ui-scope.js'
 import {
   collectInitialGenUiState,
   type GenUiCardProps,
@@ -30,6 +31,7 @@ import {
 } from './gen-ui-types.js'
 
 const MAX_RENDER_DEPTH = 16
+const EMPTY_SHARED_STATE: Record<string, unknown> = Object.freeze({})
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -359,9 +361,40 @@ export function GenUiCard({
     }
   }, [result.id, baseInitialState, streaming])
 
+  const messageScope = useMessageGenUiScope()
+  const sharedScopeName = result.spec.sharedScope?.trim() || undefined
+  const activeScope = sharedScopeName && messageScope ? messageScope : null
+
+  const subscribeSharedScope = useCallback(
+    (onStoreChange: () => void) =>
+      activeScope && sharedScopeName ? activeScope.subscribe(sharedScopeName, onStoreChange) : () => {},
+    [activeScope, sharedScopeName],
+  )
+  const getSharedScopeSnapshot = useCallback(
+    () => (activeScope && sharedScopeName ? activeScope.getSnapshot(sharedScopeName) : EMPTY_SHARED_STATE),
+    [activeScope, sharedScopeName],
+  )
+  const sharedScopeState = useSyncExternalStore(
+    subscribeSharedScope,
+    getSharedScopeSnapshot,
+    getSharedScopeSnapshot,
+  )
+
+  useEffect(() => {
+    if (!activeScope || !sharedScopeName) return
+    if (Object.keys(mergedInitialStateRef.current).length > 0) {
+      activeScope.seedDefaults(sharedScopeName, mergedInitialStateRef.current)
+    }
+  }, [activeScope, sharedScopeName, result.id])
+
+  const effectiveState = useMemo<GenUiState>(
+    () => (activeScope && sharedScopeName ? { ...state, ...sharedScopeState } : state),
+    [activeScope, sharedScopeName, state, sharedScopeState],
+  )
+
   const resolvedState = useMemo(
-    () => evaluateGenUiComputed(result.spec.computed, state),
-    [result.spec.computed, state],
+    () => evaluateGenUiComputed(result.spec.computed, effectiveState),
+    [result.spec.computed, effectiveState],
   )
   const dirtyRef = useRef(false)
   const onStateChangeRef = useRef(onStateChange)
@@ -373,15 +406,15 @@ export function GenUiCard({
   useEffect(() => {
     if (!dirtyRef.current) return
     dirtyRef.current = false
-    onStateChangeRef.current?.(state, resolvedState)
+    onStateChangeRef.current?.(effectiveState, resolvedState)
     cardHostBridgeRef.current?.onUpdateModelContext?.({
       cardId: cardMetaRef.current.id,
       kind: 'gen-ui',
       title: cardMetaRef.current.title,
-      state,
+      state: effectiveState,
       updatedAt: Date.now(),
     })
-  }, [state, resolvedState])
+  }, [effectiveState, resolvedState])
   const fieldLabels = useMemo(() => collectFieldLabels(result.spec), [result.spec])
   const submittingRef = useRef(false)
   const [submitting, setSubmitting] = useState(false)
@@ -409,26 +442,35 @@ export function GenUiCard({
     if (streaming) return
     dirtyRef.current = true
     setState((prev) => ({ ...prev, [id]: value }))
-  }, [streaming])
+    if (activeScope && sharedScopeName) {
+      activeScope.patchScope(sharedScopeName, { [id]: value })
+    }
+  }, [activeScope, sharedScopeName, streaming])
 
   const resetState = useCallback(() => {
     if (streaming) return
     dirtyRef.current = true
     setState(mergedInitialState)
+    if (activeScope && sharedScopeName) {
+      activeScope.resetScope(sharedScopeName, mergedInitialState)
+    }
     setSubmitError(null)
-  }, [mergedInitialState, streaming])
+  }, [activeScope, mergedInitialState, sharedScopeName, streaming])
 
   const patchState = useCallback((patch: Record<string, unknown>) => {
     if (streaming) return
     dirtyRef.current = true
     setState((prev) => ({ ...prev, ...patch }))
+    if (activeScope && sharedScopeName) {
+      activeScope.patchScope(sharedScopeName, patch)
+    }
     setSubmitError(null)
-  }, [streaming])
+  }, [activeScope, sharedScopeName, streaming])
 
   const submit = useCallback(
     (extraPayload?: Record<string, unknown>, buttonLabel?: string, buttonId?: string) => {
       if (streaming || prompting || submittingRef.current || !onSubmit) return
-      const payload = buildGenUiSubmitPayload(result, threadId, state, fieldLabels, extraPayload, buttonLabel)
+      const payload = buildGenUiSubmitPayload(result, threadId, effectiveState, fieldLabels, extraPayload, buttonLabel)
       if (new TextEncoder().encode(JSON.stringify(payload.selections)).length > COMPONENT_UI_MAX_SUBMIT_BYTES) {
         setSubmitError('提交数据超过 8KiB，请精简选项后重试')
         return
@@ -460,7 +502,7 @@ export function GenUiCard({
           setSubmittingButtonId(null)
         })
     },
-    [fieldLabels, onSubmit, prompting, result, state, streaming, threadId],
+    [effectiveState, fieldLabels, onSubmit, prompting, result, streaming, threadId],
   )
 
   const callTool = useCallback<GenUiRuntimeContext['callTool']>(
@@ -538,7 +580,7 @@ export function GenUiCard({
   const runtime = useMemo<GenUiRuntimeContext>(
     () => ({
       result,
-      state,
+      state: effectiveState,
       resolvedState,
       streaming,
       disabled: Boolean(streaming) || Boolean(prompting) || submitting || !onSubmit,
@@ -569,7 +611,7 @@ export function GenUiCard({
       resolvedState,
       result,
       setField,
-      state,
+      effectiveState,
       streaming,
       submit,
       submittedButtonId,

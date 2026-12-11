@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AcpPlanEntry, ChatMessage } from '@yitom/chat-core'
 import { ChatMessageBubble } from './agent-message-bubble.js'
 import { ChatPlanCard } from './chat-plan-card.js'
+import { ChatUiProvider } from './chat-ui-context.js'
 
 describe('ChatPlanCard', () => {
   let container: HTMLDivElement
@@ -166,5 +167,33 @@ describe('ChatPlanCard', () => {
     })
     expect(container.querySelector('[data-testid="chat-plan-card"]')).toBeNull()
     expect(container.querySelector('[data-testid="custom-plan"]')?.textContent).toBe('默认任务计划')
+  })
+
+  it('renders ACP v1 PlanMarkdown with clickable filePath when entries are empty', () => {
+    const onOpenLocation = vi.fn()
+    act(() => {
+      root.render(
+        createElement(ChatUiProvider, {
+          value: { onOpenLocation },
+          children: createElement(ChatPlanCard, {
+            entries: [],
+            title: 'Markdown 计划',
+            markdown: '## 阶段 1\n- 完成终端视图',
+            filePath: '/workspace/PLAN.md',
+          }),
+        }),
+      )
+    })
+    const card = container.querySelector('[data-testid="chat-plan-card"]')!
+    expect(card).not.toBeNull()
+    expect(card.textContent).toContain('Markdown 计划')
+    expect(card.textContent).toContain('完成终端视图')
+    const fileBtn = card.querySelector<HTMLButtonElement>('[data-testid="chat-plan-file-link"]')
+    expect(fileBtn?.textContent).toContain('PLAN.md')
+    expect(fileBtn?.getAttribute('title')).toBe('/workspace/PLAN.md')
+    act(() => {
+      fileBtn?.click()
+    })
+    expect(onOpenLocation).toHaveBeenCalledWith({ path: '/workspace/PLAN.md' })
   })
 })

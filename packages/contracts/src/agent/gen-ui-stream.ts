@@ -5,6 +5,7 @@ import {
   GEN_UI_MAX_ID_CHARS,
   flattenGenUiElementIntoMap,
   isPlainGenUiObject,
+  normalizeGenUiSharedScope,
   normalizeGenUiSpec,
   sanitizeGenUiRecord,
   type GenUiChrome,
@@ -250,7 +251,14 @@ function parseChrome(value: unknown): GenUiChrome | undefined {
 
 function applyMetaFields(
   meta: Record<string, unknown>,
-  acc: { title: string; summary?: string; chrome?: GenUiChrome; submitLabel?: string; explicitRoot?: string },
+  acc: {
+    title: string
+    summary?: string
+    chrome?: GenUiChrome
+    submitLabel?: string
+    explicitRoot?: string
+    sharedScope?: string
+  },
 ) {
   if (typeof meta.title === 'string' && meta.title.trim()) {
     acc.title = meta.title.trim().slice(0, PRESENT_MAX_TITLE_CHARS)
@@ -268,6 +276,10 @@ function applyMetaFields(
   if (typeof meta.root === 'string' && meta.root.trim() && meta.root.trim().length <= GEN_UI_MAX_ID_CHARS) {
     const r = meta.root.trim()
     if (!FORBIDDEN_GEN_UI_KEYS.has(r)) acc.explicitRoot = r
+  }
+  const scope = normalizeGenUiSharedScope(meta.sharedScope)
+  if (scope !== undefined) {
+    acc.sharedScope = scope
   }
 }
 
@@ -321,11 +333,22 @@ export function parseGenUiStream(
         isPlainGenUiObject(whole.spec) ||
         (closed && typeof whole.type === 'string'))
     ) {
-      const acc: { title: string; summary?: string; chrome?: GenUiChrome; submitLabel?: string; explicitRoot?: string } = {
+      const acc: {
+        title: string
+        summary?: string
+        chrome?: GenUiChrome
+        submitLabel?: string
+        explicitRoot?: string
+        sharedScope?: string
+      } = {
         title: defaultTitle,
       }
       applyMetaFields(whole, acc)
-      const specCandidate = isPlainGenUiObject(whole.spec) ? whole.spec : whole
+      const specCandidate = isPlainGenUiObject(whole.spec)
+        ? (acc.sharedScope && !whole.spec.sharedScope
+            ? { ...whole.spec, sharedScope: acc.sharedScope }
+            : whole.spec)
+        : whole
       const normalized = normalizeGenUiSpec(specCandidate)
       if (!normalized.ok) {
         return {
@@ -360,7 +383,14 @@ export function parseGenUiStream(
     ? rawLines
     : rawLines.filter((line) => line.endsWith('\n'))
 
-  const acc: { title: string; summary?: string; chrome?: GenUiChrome; submitLabel?: string; explicitRoot?: string } = {
+  const acc: {
+    title: string
+    summary?: string
+    chrome?: GenUiChrome
+    submitLabel?: string
+    explicitRoot?: string
+    sharedScope?: string
+  } = {
     title: defaultTitle,
   }
   const elements: Record<string, GenUiElement> = {}
@@ -406,7 +436,8 @@ export function parseGenUiStream(
           parsed.summary !== undefined ||
           parsed.chrome !== undefined ||
           parsed.submitLabel !== undefined ||
-          parsed.root !== undefined))
+          parsed.root !== undefined ||
+          parsed.sharedScope !== undefined))
     ) {
       applyMetaFields(parsed, acc)
       consumed = true
@@ -595,6 +626,7 @@ export function parseGenUiStream(
     elements,
     ...(Object.keys(state).length > 0 ? { state } : {}),
     ...(Object.keys(computed).length > 0 ? { computed } : {}),
+    ...(acc.sharedScope ? { sharedScope: acc.sharedScope } : {}),
   })
 
   if (!normalized.ok) {

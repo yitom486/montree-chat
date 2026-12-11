@@ -62,6 +62,8 @@ type ChatMessageListBubbleContext = Omit<Pick<ComponentProps<typeof ChatMessageB
   | 'theme'
   | 'onPermissionRespond'
   | 'onEditMessage'
+  | 'onForkMessage'
+  | 'onRewindMessage'
   | 'threadId'
   | 'prompting'
   | 'onGenerativeSubmit'
@@ -151,6 +153,14 @@ export interface ChatMessageListProps extends ChatMessageListBubbleContext, HTML
   getGenUiInitialState?: ChatUiContextValue['getGenUiInitialState']
   /** 统一卡片宿主桥（同时服务 GenUiCard / ReactArtifactCard / McpAppCard） */
   cardHostBridge?: ChatCardHostBridge
+  /** 点击工具调用或资源链接中的文件路径/行号定位时回调 */
+  onOpenLocation?: ChatUiContextValue['onOpenLocation']
+  /** 渲染工具调用内嵌的实时 ACP 终端输出 */
+  renderEmbeddedTerminal?: ChatUiContextValue['renderEmbeddedTerminal']
+  /** 点击工具调用引用的子代理会话时回调 */
+  onOpenSubagentSession?: ChatUiContextValue['onOpenSubagentSession']
+  /** 多待审批队列翻页上下文 */
+  permissionQueue?: ChatUiContextValue['permissionQueue']
   // 其余未知 props（`className/style/onContextMenu/data-*` 等）透传根容器：
   // 右键外壳 `asChild` 经 Slot 把 `onContextMenu` 注入直接子节点，
   // 宿主传包组件作子节点时由此落在根 div，行为与旧裸 div 一致。
@@ -212,10 +222,16 @@ export const ChatMessageList = memo(function ChatMessageList(
     onGenUiStateChange,
     getGenUiInitialState,
     cardHostBridge,
+    onOpenLocation,
+    renderEmbeddedTerminal,
+    onOpenSubagentSession,
+    permissionQueue,
     ref,
     theme,
     onPermissionRespond,
     onEditMessage,
+    onForkMessage,
+    onRewindMessage,
     onGenerativeSubmit,
     renderBusinessResult,
     renderPlanCard,
@@ -285,6 +301,10 @@ export const ChatMessageList = memo(function ChatMessageList(
               : cardHostBridge,
           }
         : {}),
+      ...(onOpenLocation !== undefined ? { onOpenLocation } : {}),
+      ...(renderEmbeddedTerminal !== undefined ? { renderEmbeddedTerminal } : {}),
+      ...(onOpenSubagentSession !== undefined ? { onOpenSubagentSession } : {}),
+      ...(permissionQueue !== undefined ? { permissionQueue } : {}),
     }),
     [
       parentUiContext,
@@ -302,6 +322,10 @@ export const ChatMessageList = memo(function ChatMessageList(
       onGenUiStateChange,
       getGenUiInitialState,
       cardHostBridge,
+      onOpenLocation,
+      renderEmbeddedTerminal,
+      onOpenSubagentSession,
+      permissionQueue,
     ],
   )
   const streamingAny = messages.some((m) => m.streaming) || prompting
@@ -309,8 +333,8 @@ export const ChatMessageList = memo(function ChatMessageList(
   // 底部状态行显隐：有可见流式内容（思考/带文本回答）时让位；
   // 空占位（首包未到的 agent 空壳）只在 thinking 相让位给底部行（气泡自身返回 null），
   // 工具运行/组织回答等阶段气泡自带状态行，底部行让位，避免双行。
-  const streamingContent = messages.some((m) => m.streaming && (m.role === 'thought' || (m.role === 'agent' && m.text.trim())))
-  const emptyPlaceholder = messages.some((m) => m.streaming && m.role === 'agent' && !m.text.trim())
+  const streamingContent = messages.some((m) => m.streaming && (m.role === 'thought' || (m.role === 'agent' && (Boolean(m.text.trim()) || Boolean(m.richBlocks?.length)))))
+  const emptyPlaceholder = messages.some((m) => m.streaming && m.role === 'agent' && !m.text.trim() && !m.richBlocks?.length)
   const showRunStatusRow = prompting && !streamingContent && (runStatus.phase === 'thinking' || !emptyPlaceholder)
   const runStartedAt = messages.findLast(message => message.role === 'user')?.createdAt
   const viewportRef = useRef<HTMLDivElement>(null)
@@ -727,6 +751,8 @@ export const ChatMessageList = memo(function ChatMessageList(
                     prompting={prompting}
                     onGenerativeSubmit={onGenerativeSubmit}
                     onEditMessage={onEditMessage}
+                    onForkMessage={onForkMessage}
+                    onRewindMessage={onRewindMessage}
                     theme={theme}
                   />
                 )

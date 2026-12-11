@@ -78,6 +78,10 @@ export interface AcpAuthMethod {
   description?: string
   /** chatgpt | api_key | terminal | … */
   type?: string
+  /** type === 'terminal' 时附加到 Agent 启动命令后的参数 */
+  args?: string[]
+  /** type === 'terminal' 时附加/覆写的环境变量 */
+  env?: Record<string, string>
 }
 
 /** 这次连上后 session 是怎么来的 */
@@ -103,7 +107,7 @@ export interface AcpPromptCapabilities {
 
 /**
  * session/prompt 的一块内容（Client → Agent）。
- * 用 type 判别：文本 / 资源链接 / 图片，对应协议 ContentBlock，不是自由 JSON。
+ * 用 type 判别：文本 / 资源链接 / 图片 / 音频 / 嵌入式资源，对应协议 ContentBlock，不是自由 JSON。
  */
 export type AcpContentBlock =
   | { type: 'text'; text: string }
@@ -120,6 +124,18 @@ export type AcpContentBlock =
       data: string
       mimeType: string
       uri?: string
+    }
+  | {
+      type: 'audio'
+      /** base64，不含 data: 前缀 */
+      data: string
+      mimeType: string
+    }
+  | {
+      type: 'resource'
+      resource:
+        | { uri: string; text: string; mimeType?: string }
+        | { uri: string; blob: string; mimeType?: string }
     }
 
 /** 连接成功且已有可用 session，可以 prompt */

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PresentGenUi } from '@yitom/contracts'
 import { GenUiCard, buildGenUiSubmitPayload } from './gen-ui-card.js'
 import { ChatUiProvider } from '../chat/chat-ui-context.js'
+import { MessageGenUiScopeProvider } from '../chat/chat-gen-ui-scope.js'
 import type { GenerativeSubmitPayload } from '@yitom/chat-core'
 import type { GenUiCatalog } from './gen-ui-types.js'
 
@@ -1299,6 +1300,89 @@ describe('GenUiCard', () => {
       )
     })
     expect(container.querySelector('[data-testid="host-custom-comp"]')?.textContent).toBe('HOST:关键摘录')
+  })
+
+  it('synchronizes state across sibling GenUiCards sharing the same sharedScope at 0ms', () => {
+    const controllerCard: PresentGenUi = {
+      schemaVersion: 1,
+      kind: 'gen-ui',
+      id: 'g-scope-ctrl',
+      title: '视角切换',
+      spec: {
+        sharedScope: 'view-mode',
+        root: 'r',
+        state: { mode: 'overview' },
+        elements: {
+          r: {
+            type: 'Segmented',
+            props: {
+              id: 'mode',
+              options: [
+                { value: 'overview', label: '概览' },
+                { value: 'deep', label: '源码深潜' },
+              ],
+            },
+          },
+        },
+      },
+    }
+    const followerCard: PresentGenUi = {
+      schemaVersion: 1,
+      kind: 'gen-ui',
+      id: 'g-scope-view',
+      title: '联动视图',
+      spec: {
+        sharedScope: 'view-mode',
+        root: 'r',
+        elements: {
+          r: { type: 'Stack', children: ['t1', 't2'] },
+          t1: { type: 'Text', props: { content: '当前视角：{{mode}}' } },
+          t2: { type: 'Text', props: { content: '仅源码视角可见' }, visibleWhen: "mode == 'deep'" },
+        },
+      },
+    }
+    const isolatedCard: PresentGenUi = {
+      schemaVersion: 1,
+      kind: 'gen-ui',
+      id: 'g-scope-other',
+      title: '独立视图',
+      spec: {
+        sharedScope: 'other',
+        root: 'r',
+        state: { mode: 'isolated' },
+        elements: {
+          r: { type: 'Text', props: { content: '隔离视角：{{mode}}' } },
+        },
+      },
+    }
+
+    act(() => {
+      root.render(
+        createElement(
+          MessageGenUiScopeProvider,
+          null,
+          createElement(GenUiCard, { result: controllerCard }),
+          createElement(GenUiCard, { result: followerCard }),
+          createElement(GenUiCard, { result: isolatedCard }),
+        ),
+      )
+    })
+
+    expect(container.textContent).toContain('当前视角：overview')
+    expect(container.textContent).not.toContain('仅源码视角可见')
+    expect(container.textContent).toContain('隔离视角：isolated')
+
+    const deepBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+      (b) => b.textContent?.includes('源码深潜'),
+    )
+    expect(deepBtn).toBeDefined()
+    act(() => {
+      deepBtn?.click()
+    })
+
+    expect(container.textContent).toContain('当前视角：deep')
+    expect(container.textContent).toContain('仅源码视角可见')
+    expect(container.textContent).toContain('隔离视角：isolated')
   })
 })
 

@@ -277,6 +277,9 @@ export function toToolDisplayModel(
       hasTextDetail ||
       (message.toolDiffs ?? []).length > 0 ||
       (message.toolLocations ?? []).length > 0 ||
+      (message.toolTerminalIds ?? []).length > 0 ||
+      (message.toolSessionRefs ?? []).length > 0 ||
+      (message.richBlocks ?? []).length > 0 ||
       failure != null ||
       isPromotedToolResultKind(resultKind),
   }

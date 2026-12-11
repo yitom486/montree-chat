@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   ChevronDown,
   Circle,
+  FileText,
   Layers,
   ListChecks,
   Loader2,
@@ -23,12 +24,17 @@ import {
 import { Button } from '../primitives/button.js'
 import { cn } from '../primitives/cn.js'
 import { resultCardClassName } from '../primitives/result-card.js'
+import { useChatUiContext } from './chat-ui-context.js'
 
 export type ChatPlanStepAction = 'retry' | 'skip' | 'run'
 
 export interface ChatPlanCardProps {
   entries: AcpPlanEntry[]
   title?: string
+  /** ACP v1 `PlanMarkdown` 纯 Markdown 计划正文（entries 为空时渲染） */
+  markdown?: string
+  /** ACP v1 `PlanMarkdown.path` 关联计划文件绝对路径 */
+  filePath?: string
   /** 可选：完整会话消息（用于关联工具调用与呈现产物） */
   messages?: ChatMessage[]
   /** 紧凑嵌入模式（如放在工作记录内部时） */
@@ -73,6 +79,8 @@ function priorityLabel(priority: string | undefined): string | null {
 export function ChatPlanCard({
   entries,
   title,
+  markdown,
+  filePath,
   messages = [],
   compact = false,
   defaultOpen = true,
@@ -81,6 +89,7 @@ export function ChatPlanCard({
   onSelectArtifact,
   className,
 }: ChatPlanCardProps) {
+  const { onOpenLocation } = useChatUiContext()
   const [open, setOpen] = useState(defaultOpen)
   const summary = useMemo(() => summarizePlanDetails(entries), [entries])
   const linkedEntries = useMemo(
@@ -88,17 +97,20 @@ export function ChatPlanCard({
     [entries, messages],
   )
 
-  if (entries.length === 0) return null
+  const trimmedMarkdown = markdown?.trim() ?? ''
+  if (entries.length === 0 && !trimmedMarkdown) return null
 
   const pct = summary.total > 0 ? Math.round((summary.completed / summary.total) * 100) : 0
   const hasAttention = summary.failed > 0 || summary.blocked > 0
-  const statusLabel = hasAttention
-    ? '存在异常'
-    : summary.inProgress > 0
-      ? '进行中'
-      : summary.completed === summary.total
-        ? '已完成'
-        : '待开始'
+  const statusLabel = entries.length === 0
+    ? '计划文档'
+    : hasAttention
+      ? '存在异常'
+      : summary.inProgress > 0
+        ? '进行中'
+        : summary.completed === summary.total
+          ? '已完成'
+          : '待开始'
 
   return (
     <section
@@ -133,12 +145,29 @@ export function ChatPlanCard({
                 {statusLabel}
               </span>
             </div>
-            <p className="mt-0.5 font-mono text-[10px] text-muted-foreground">
-              {summary.completed}/{summary.total} 已完成
-              {summary.failed > 0 ? ` · 失败 ${summary.failed}` : ''}
-              {summary.blocked > 0 ? ` · 阻塞 ${summary.blocked}` : ''}
-              {summary.skipped > 0 ? ` · 已跳过 ${summary.skipped}` : ''}
-            </p>
+            {entries.length > 0 ? (
+              <p className="mt-0.5 font-mono text-[10px] text-muted-foreground">
+                {summary.completed}/{summary.total} 已完成
+                {summary.failed > 0 ? ` · 失败 ${summary.failed}` : ''}
+                {summary.blocked > 0 ? ` · 阻塞 ${summary.blocked}` : ''}
+                {summary.skipped > 0 ? ` · 已跳过 ${summary.skipped}` : ''}
+              </p>
+            ) : filePath ? (
+              <button
+                type="button"
+                data-testid="chat-plan-file-link"
+                disabled={!onOpenLocation}
+                onClick={() => onOpenLocation?.({ path: filePath })}
+                title={filePath}
+                className={cn(
+                  'mt-0.5 inline-flex max-w-full items-center gap-1 font-mono text-[10px] text-muted-foreground',
+                  onOpenLocation ? 'cursor-pointer hover:text-primary hover:underline' : 'cursor-default',
+                )}
+              >
+                <FileText className="size-2.5 shrink-0" />
+                <span className="truncate">{filePath.split(/[\\/]/).pop() || filePath}</span>
+              </button>
+            ) : null}
           </div>
         </div>
         <Button
@@ -159,17 +188,31 @@ export function ChatPlanCard({
         </Button>
       </div>
 
-      <div className="h-1 w-full bg-muted" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-        <div
-          className={cn(
-            'h-full transition-all duration-300 motion-reduce:transition-none',
-            hasAttention ? 'bg-destructive' : 'bg-primary',
-          )}
-          style={{ width: `${pct}%` }}
-        />
-      </div>
+      {entries.length > 0 ? (
+        <div className="h-1 w-full bg-muted" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+          <div
+            className={cn(
+              'h-full transition-all duration-300 motion-reduce:transition-none',
+              hasAttention ? 'bg-destructive' : 'bg-primary',
+            )}
+            style={{ width: `${pct}%` }}
+          />
+        </div>
+      ) : null}
 
-      {open ? (
+      {open && entries.length === 0 && trimmedMarkdown ? (
+        <pre
+          data-testid="chat-plan-markdown"
+          className={cn(
+            'max-h-72 overflow-y-auto whitespace-pre-wrap break-words font-sans text-xs leading-relaxed text-foreground/90',
+            compact ? 'px-2.5 py-2' : 'px-3 py-2.5',
+          )}
+        >
+          {trimmedMarkdown}
+        </pre>
+      ) : null}
+
+      {open && entries.length > 0 ? (
         <ol className={cn('divide-y divide-border/40', compact ? 'px-2.5 py-1.5' : 'px-3 py-2')}>
           {linkedEntries.map(({ key, entry, linkedTools, linkedArtifacts, blockedBy }, index) => {
             const status = entry.status ?? 'pending'

@@ -1,4 +1,5 @@
 import {
+  Bot,
   FilePenLine,
   FileText,
   FolderInput,
@@ -28,6 +29,8 @@ import {
   AGENT_CHAT_PRE_CLASS,
 } from '../primitives/AgentChatItem.js'
 import { AgentDiffPreview } from './agent-diff-preview.js'
+import { ChatRichBlocks } from './chat-rich-blocks.js'
+import { useChatUiContext } from './chat-ui-context.js'
 import { ToolApprovalSlot } from './tool-approval-slot.js'
 import type { AgentApprovalPending } from './agent-permission-card.js'
 import {
@@ -112,6 +115,7 @@ interface AgentToolCallCardProps {
 }
 
 export function AgentToolCallCard({ message, suppressBusinessResult, bare, detailsOnly, pending = null, onRespond, renderFailureGuide, businessResultSlot }: AgentToolCallCardProps) {
+  const { onOpenLocation, renderEmbeddedTerminal, onOpenSubagentSession } = useChatUiContext()
   const pendingPermission = pending
   const needsApproval = toolMessageNeedsApproval(message, pendingPermission)
   const display = toToolDisplayModel(message, { needsApproval })
@@ -128,6 +132,10 @@ export function AgentToolCallCard({ message, suppressBusinessResult, bare, detai
   const diffs = message.toolDiffs ?? []
   const detail = message.toolContentText || message.text
   const locations = message.toolLocations ?? []
+  const terminalIds = message.toolTerminalIds ?? []
+  const sessionRefs = message.toolSessionRefs ?? []
+  const richBlocks = message.richBlocks ?? []
+  const hasRenderedTerminals = terminalIds.length > 0 && Boolean(renderEmbeddedTerminal)
   const [open, setOpen] = useState(false)
   const userTouchedRef = useRef(false)
   const handleOpenChange = useCallback((next: boolean) => {
@@ -146,25 +154,73 @@ export function AgentToolCallCard({ message, suppressBusinessResult, bare, detai
   }, [display.state])
 
   const failed = display.state === 'failed'
+  const isRedundantTerminalPlaceholder =
+    hasRenderedTerminals &&
+    terminalIds.every((tid) => detail.trim() === `终端 ${tid}` || detail.trim() === '终端')
   // 失败时用业务说明，不再把原始报错塞进 pre
   const hasTextDetail =
-    Boolean(detail && detail !== message.toolTitle && diffs.length === 0) && !failed
+    Boolean(detail && detail !== message.toolTitle && diffs.length === 0 && !isRedundantTerminalPlaceholder) && !failed
   const recoveryActions = failed ? renderFailureGuide?.(message) ?? null : null
 
   const details = (
     <>
       {locations.length > 0 && diffs.length === 0 ? (
         <ul className="min-w-0 space-y-0.5">
-          {locations.map((loc: AcpToolLocation) => (
-            <li key={`${loc.path}:${loc.line ?? ''}`} className="truncate font-mono text-[10px] text-muted-foreground" title={loc.path}>
-              {loc.path.split(/[\\/]/).pop() || loc.path}{loc.line != null ? `:${loc.line}` : ''}
-            </li>
-          ))}
+          {locations.map((loc: AcpToolLocation) => {
+            const label = `${loc.path.split(/[\\/]/).pop() || loc.path}${loc.line != null ? `:${loc.line}` : ''}`
+            const tooltip = `${loc.path}${loc.line != null ? `:${loc.line}` : ''}`
+            return (
+              <li key={`${loc.path}:${loc.line ?? ''}`} className="truncate font-mono text-[10px] text-muted-foreground" title={tooltip}>
+                {onOpenLocation ? (
+                  <button
+                    type="button"
+                    data-testid="tool-location-link"
+                    onClick={() => onOpenLocation(loc)}
+                    className="max-w-full cursor-pointer truncate rounded px-1 py-0.5 text-left text-primary/90 underline-offset-2 transition-colors hover:bg-muted/70 hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  >
+                    {label}
+                  </button>
+                ) : (
+                  label
+                )}
+              </li>
+            )
+          })}
         </ul>
       ) : null}
       {diffs.length > 0 ? <AgentDiffPreview diffs={diffs} /> : null}
+      {hasRenderedTerminals ? (
+        <div className="space-y-1.5" data-testid="tool-embedded-terminals">
+          {terminalIds.map((terminalId) => (
+            <div key={terminalId}>{renderEmbeddedTerminal!(terminalId, message)}</div>
+          ))}
+        </div>
+      ) : null}
+      {sessionRefs.length > 0 ? (
+        <div className="flex flex-wrap gap-1.5" data-testid="tool-session-refs">
+          {sessionRefs.map((sessionId) => (
+            <button
+              key={sessionId}
+              type="button"
+              data-testid="tool-subagent-link"
+              disabled={!onOpenSubagentSession}
+              onClick={() => onOpenSubagentSession?.(sessionId)}
+              title={`子代理会话：${sessionId}`}
+              className={
+                onOpenSubagentSession
+                  ? 'inline-flex cursor-pointer items-center gap-1 rounded-md border border-border/60 bg-background/80 px-2 py-0.5 text-[10.5px] font-medium text-foreground/90 transition-colors hover:border-primary/40 hover:text-primary'
+                  : 'inline-flex items-center gap-1 rounded-md border border-border/50 bg-muted/40 px-2 py-0.5 text-[10.5px] text-muted-foreground'
+              }
+            >
+              <Bot className="size-3 shrink-0" />
+              <span className="font-mono">子代理 {sessionId.slice(0, 10)}</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
       {display.errorBody ? <ToolOutput errorText={display.errorBody} rawDetail={display.errorRawSummary} /> : null}
       {suppressBusinessResult ? null : businessResultSlot}
+      {richBlocks.length > 0 ? <ChatRichBlocks blocks={richBlocks} className="mt-1" /> : null}
       {hasTextDetail ? <pre className={AGENT_CHAT_PRE_CLASS}>{detail}</pre> : null}
     </>
   )

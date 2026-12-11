@@ -5,7 +5,7 @@
  * 富结果守卫 `hasBusinessResult` 改包内私有 `./business-result-guard`（宿主纯逻辑逐字复刻）。
  * M4 主题 prop 化：`theme?: ChatMarkdownTheme`（缺省 `light`），不再读宿主 store。
  */
-import { Check, Copy, Pencil } from 'lucide-react'
+import { Check, Copy, GitBranch, Pencil, RotateCcw } from 'lucide-react'
 import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AgentChatItem } from '../primitives/AgentChatItem.js'
 import { BuiMessage } from '../primitives/BuiMessage.js'
@@ -33,6 +33,8 @@ import { cn } from '../primitives/cn.js'
 import type { AcpPlanEntry, ChatMessage as AcpChatMessage, GenerativeSubmitPayload } from '@yitom/chat-core'
 import type { PresentGenUiPatchEnvelope } from '@yitom/contracts'
 import { ChatPlanCard, type ChatPlanStepAction } from './chat-plan-card.js'
+import { ChatRichBlocks } from './chat-rich-blocks.js'
+import { MessageGenUiScopeProvider } from './chat-gen-ui-scope.js'
 
 export interface AssistantBodyRenderContext {
   streaming: boolean
@@ -63,6 +65,10 @@ export interface ChatMessageBubbleProps {
    * 无分支重写语义；缺省时不渲染编辑按钮。
    */
   onEditMessage?: (text: string) => void
+  /** 可选：从该条用户消息处分支会话（ACP `session/fork`）。 */
+  onForkMessage?: (message: AcpChatMessage) => void
+  /** 可选：回退至该条用户消息之前的检查点（ACP `session/rewind`）。 */
+  onRewindMessage?: (message: AcpChatMessage) => void
   /** 富业务结果槽（缺省不渲染） */
   renderBusinessResult?: (
     message: AcpChatMessage,
@@ -104,6 +110,8 @@ export function ChatMessageBubble({
   prompting,
   onGenerativeSubmit,
   onEditMessage,
+  onForkMessage,
+  onRewindMessage,
   renderBusinessResult,
   renderPlanCard,
   planContextMessages,
@@ -225,11 +233,13 @@ export function ChatMessageBubble({
 
   if (message.role === 'plan') {
     if (renderPlanCard) return <>{renderPlanCard(message)}</>
-    if (!message.planEntries?.length) return null
+    if (!message.planEntries?.length && !message.planMarkdown?.trim()) return null
     return (
       <ChatPlanCard
-        entries={message.planEntries}
-        title={message.text.trim() || undefined}
+        entries={message.planEntries ?? []}
+        title={message.planTitle || (message.planMarkdown ? undefined : message.text.trim() || undefined)}
+        markdown={message.planMarkdown}
+        filePath={message.planFilePath}
         messages={planContextMessages}
         compact={compactPlan}
         onStepAction={onPlanStepAction}
@@ -270,7 +280,8 @@ export function ChatMessageBubble({
   }
 
   const isUser = message.role === 'user'
-  const showEmptyStreaming = !isUser && message.streaming && !message.text.trim()
+  const hasRichBlocks = (message.richBlocks?.length ?? 0) > 0
+  const showEmptyStreaming = !isUser && message.streaming && !message.text.trim() && !hasRichBlocks
   // 排空期间保持流式外衣，避免闪烁切换
   const showStreaming = active && !isUser
   if (showEmptyStreaming && runStatus?.phase === 'thinking') return null
@@ -311,6 +322,30 @@ export function ChatMessageBubble({
                   <Pencil className="size-3.5" />
                 </button>
               ) : null}
+              {onForkMessage ? (
+                <button
+                  type="button"
+                  aria-label="从此处分支对话"
+                  title="从此轮消息创建新分支会话"
+                  disabled={prompting}
+                  onClick={() => onForkMessage(message)}
+                  className="flex size-8 items-center justify-center rounded-md text-muted-foreground/80 outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-40"
+                >
+                  <GitBranch className="size-3.5" />
+                </button>
+              ) : null}
+              {onRewindMessage ? (
+                <button
+                  type="button"
+                  aria-label="回退到此轮之前"
+                  title="回退会话与文件改动至此轮之前"
+                  disabled={prompting}
+                  onClick={() => onRewindMessage(message)}
+                  className="flex size-8 items-center justify-center rounded-md text-muted-foreground/80 outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-40"
+                >
+                  <RotateCcw className="size-3.5" />
+                </button>
+              ) : null}
             </>
           }
         >
@@ -342,6 +377,7 @@ export function ChatMessageBubble({
               {message.text}
             </div>
           ) : null}
+          {hasRichBlocks ? <ChatRichBlocks blocks={message.richBlocks!} /> : null}
           {message.createdAt ? (
             <div className="flex items-center justify-end gap-0.5 pt-0.5 select-none font-mono text-[10px] text-muted-foreground/60">
               {new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -355,7 +391,9 @@ export function ChatMessageBubble({
         const defaultMarkdown = hasInline
           ? (() => {
               const parts = splitInlineContent(renderText)
-              return parts.map((part, idx) => {
+              return (
+                <MessageGenUiScopeProvider>
+                  {parts.map((part, idx) => {
                 if (part.kind === 'markdown') {
                   return renderMarkdownNode(part.text, showStreaming && idx === parts.length - 1, part.offset)
                 }
@@ -407,17 +445,28 @@ export function ChatMessageBubble({
                     {slot?.state === 'duplicate' ? '该组件已在上文展示' : '引用的组件不可用，请查看工具结果或重新生成'}
                   </p>
                 )
-              })
+                  })}
+                </MessageGenUiScopeProvider>
+              )
             })()
-          : renderMarkdownNode(renderText, showStreaming)
-        const defaultBody = renderMarkdown ? defaultMarkdown : (
-          <Suspense
-            fallback={
-              <ChatMarkdownFallback text={renderText} className={markdownClassName} />
-            }
-          >
-            {defaultMarkdown}
-          </Suspense>
+          : renderText.trim()
+            ? renderMarkdownNode(renderText, showStreaming)
+            : null
+        const defaultBody = (
+          <>
+            {defaultMarkdown ? (
+              renderMarkdown ? defaultMarkdown : (
+                <Suspense
+                  fallback={
+                    <ChatMarkdownFallback text={renderText} className={markdownClassName} />
+                  }
+                >
+                  {defaultMarkdown}
+                </Suspense>
+              )
+            ) : null}
+            {hasRichBlocks ? <ChatRichBlocks blocks={message.richBlocks!} /> : null}
+          </>
         )
         const customBody = renderAssistantBody?.(message, { streaming: showStreaming, theme, defaultBody })
         const body = customBody !== undefined && customBody !== null ? customBody : defaultBody
