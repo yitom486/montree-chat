@@ -75,6 +75,7 @@ export function normalizeRawSvgDataUriImages(source: string): string {
  * 用于流式长文前缀缓存：历史已完成段落只做一次正则归一化，每帧仅扫描末尾活动段。
  */
 function findSafeSplitOffset(text: string): number {
+  if (!text.includes('\n')) return 0
   let offset = 0
   let fenceMarker = ''
   let fenceLen = 0

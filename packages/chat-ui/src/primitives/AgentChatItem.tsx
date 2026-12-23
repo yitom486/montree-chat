@@ -10,6 +10,7 @@ import {
 // `logAcpLayoutProbe` 改引包内 `./layout-probe`（宿主 DEV 探针逐字复刻）；`cn` 改 `./cn`。
 import { Message, MessageContent } from './message-shell.js'
 import { logAcpLayoutProbe } from './layout-probe.js'
+import { isChatUiDev } from './dev-log.js'
 import { cn } from './cn.js'
 
 /**
@@ -99,6 +100,7 @@ function useLayoutProbe(
 ) {
   const prevStreaming = useRef(meta.streaming)
   useEffect(() => {
+    if (!isChatUiDev()) return
     const flipped = prevStreaming.current !== meta.streaming
     prevStreaming.current = meta.streaming
     const id = window.requestAnimationFrame(() => {

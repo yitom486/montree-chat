@@ -53,6 +53,45 @@ describe('ChatMessageBubble', () => {
     expect(container.querySelector('strong')?.textContent).toBe('加粗')
   })
 
+  it('追加大段中文时只推进可见前缀，停止后立即完整显示', { timeout: 20000 }, async () => {
+    const draw = async (text: string, streaming = true) => {
+      const message: AcpChatMessage = { id: 'paced', role: 'agent', text, streaming, createdAt: 1 }
+      await act(async () => root.render(createElement(ChatMessageBubble, { message, pendingPermission: null })))
+    }
+    await draw('起点')
+    const body = () => container.querySelector('p')?.textContent
+    await vi.waitFor(() => expect(body()).toBe('起点'), { timeout: 15000 })
+    const burst = '起点' + '这是一段突然到达的中文。'.repeat(8)
+    await draw(burst)
+    expect(body()).not.toBe(burst)
+    expect(container.querySelector('[data-sd-animate]')).toBeNull()
+    await draw(burst, false)
+    expect(body()).toBe(burst)
+  })
+
+  it('减少动态效果时直接显示追加内容，切换消息不回播', { timeout: 20000 }, async () => {
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)')
+    Object.defineProperty(media, 'matches', { value: true })
+    const match = vi.spyOn(window, 'matchMedia').mockReturnValue(media)
+    try {
+      const draw = async (id: string, text: string) => {
+        const message: AcpChatMessage = { id, role: 'agent', text, streaming: true, createdAt: 1 }
+        await act(async () => root.render(createElement(ChatMessageBubble, { message, pendingPermission: null })))
+      }
+      await draw('first', '开头')
+      const body = () => container.querySelector('p')?.textContent
+      await vi.waitFor(() => expect(body()).toBe('开头'), { timeout: 15000 })
+      const next = '开头' + '长句'.repeat(40)
+      await draw('first', next)
+      expect(body()).toBe(next)
+      match.mockRestore()
+      await draw('second', next + '新消息')
+      expect(body()).toBe(next + '新消息')
+    } finally {
+      match.mockRestore()
+    }
+  })
+
   it('流式助手气泡挂光环、落定即卸（无布局占位的 ::after，不测像素）', () => {
     const streaming: AcpChatMessage = {
       id: 'beam-1',

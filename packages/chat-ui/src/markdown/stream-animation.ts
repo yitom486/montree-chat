@@ -13,8 +13,7 @@ const BASE = { animation: 'fadeIn', sep: 'char' } as const
 /**
  * FPS 档位 → 动画预设（纯函数，单测锁定；档位未测出走默认档，与旧硬编码一致）：
  * 高刷收紧级联（跟得上 120Hz 的帧间隔），低端放宽 stagger、收紧 backlog 防拖尾。
- * 注意：动画本体是 CSS keyframes（合成器驱动），这里调的只是级联排布参数，
- * 不是逐帧 JS 吐字——后者已删除，不再需要。
+ * 仅供独立 Markdown 的原生淡入使用，气泡由 StreamPacer 控制显示进度。
  */
 export function animationPresetForFps(fps: number | null): StreamAnimationPreset {
   if (fps != null && fps >= 90) return { ...BASE, duration: 120, stagger: 6, maxBacklogMs: 240 }
@@ -46,7 +45,7 @@ export function normalizeFps(rawFps: number): number {
 export function useDisplayFps(sampleFrames = 25): number | null {
   const [fps, setFps] = useState<number | null>(null)
   useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') return
+    if (sampleFrames <= 0 || typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') return
     let cancelled = false
     let count = 0
     let start = 0

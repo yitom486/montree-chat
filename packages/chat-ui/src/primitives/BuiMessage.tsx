@@ -2,6 +2,7 @@
 // 保留宿主宽度、附件与动作槽，Motion 改用 CSS，不接管会话或视口。
 import type { ReactNode } from 'react'
 import { cn } from './cn.js'
+import { useBubbleSurface } from './use-bubble-surface.js'
 
 export type BuiMessageFrom = 'user' | 'assistant' | 'system'
 
@@ -29,6 +30,7 @@ function BuiMessageActions({ children }: { children: ReactNode }) {
 }
 
 export function BuiMessage({ from, streaming = false, actions, className, children }: BuiMessageProps) {
+  const surface = useBubbleSurface(from === 'assistant' && streaming)
   if (from === 'system') {
     return (
       <div
@@ -68,11 +70,14 @@ export function BuiMessage({ from, streaming = false, actions, className, childr
     >
       <div
         data-slot="message-bubble-content"
-        className={cn(
-          'min-w-0 w-full rounded-2xl border border-border/35 bg-muted/15 px-3 py-2 text-[13px] leading-relaxed text-foreground',
-          streaming && 'agent-beam-ring agent-beam-ring-emerald rounded-lg',
-        )}
+        className="relative isolate min-w-0 w-full px-[calc(0.75rem+1px)] py-[calc(0.5rem+1px)] text-[13px] leading-relaxed text-foreground"
       >
+        <div ref={surface} aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 origin-top">
+          <div className={cn(
+            'h-full border border-border/35 bg-muted/15 transition-[border-radius] duration-150 motion-reduce:transition-none',
+            streaming ? 'agent-beam-ring agent-beam-ring-emerald rounded-lg' : 'rounded-2xl',
+          )} />
+        </div>
         <div className="min-w-0 break-words [overflow-wrap:anywhere]">{children}</div>
         {actions ? <BuiMessageActions>{actions}</BuiMessageActions> : null}
       </div>

@@ -122,6 +122,30 @@ describe('ChatMessageList 通用列表', () => {
     expect(loadMoreButton()).toBeNull()
   })
 
+  it('接近顶部时仅向上滚动补页，同一帧的连续上翻只加载一次', async () => {
+    await renderList()
+    const el = viewport()
+    Object.defineProperties(el, {
+      scrollHeight: { value: 2000, configurable: true },
+      clientHeight: { value: 500, configurable: true },
+    })
+    const move = (...positions: number[]) => act(async () => {
+      for (const top of positions) {
+        el.scrollTop = top
+        el.dispatchEvent(new Event('scroll'))
+      }
+      await new Promise<void>(resolve => window.requestAnimationFrame(() => resolve()))
+    })
+    await move(120, 180)
+    expect(loadMoreButton()?.textContent).toContain('还剩 7 条')
+    await move(160, 140, 100)
+    expect(loadMoreButton()?.textContent).toContain('还剩 2 条')
+    await move(130)
+    expect(loadMoreButton()?.textContent).toContain('还剩 2 条')
+    await move(80)
+    expect(loadMoreButton()).toBeNull()
+  })
+
   it('离底快照恢复冻结窗口：滚动事件后起点固定', async () => {
     await renderList({
       initialScroll: { scrollTop: 123, pinned: false, windowStart: 2, windowCount: 10 },
@@ -282,10 +306,21 @@ describe('ChatMessageList 通用列表', () => {
 
   it('卸载取消已排队的历史分页帧', async () => {
     await renderList()
+    const el = viewport()
+    Object.defineProperties(el, {
+      scrollHeight: { value: 900, configurable: true },
+      clientHeight: { value: 300, configurable: true },
+    })
     const raf = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(98765)
     const cancel = vi.spyOn(window, 'cancelAnimationFrame')
     try {
-      viewport().dispatchEvent(new Event('scroll', { bubbles: true }))
+      el.scrollTop = 600
+      el.dispatchEvent(new Event('scroll'))
+      expect(raf).not.toHaveBeenCalled()
+      act(() => {
+        el.scrollTop = 160
+        el.dispatchEvent(new Event('scroll'))
+      })
       expect(raf).toHaveBeenCalled()
       await act(async () => { root.unmount() })
       skipUnmount = true
@@ -331,6 +366,24 @@ describe('ChatMessageList 通用列表', () => {
     }
   })
 
+
+  it('流式时只上翻一行也暂停跟随，真正到底后再恢复', async () => {
+    const snapshots: boolean[] = []
+    await renderList({ prompting: true, onScrollSnapshot: (_, snapshot) => snapshots.push(snapshot.pinned) })
+    const el = viewport()
+    Object.defineProperty(el, 'scrollHeight', { value: 1500, configurable: true })
+    Object.defineProperty(el, 'clientHeight', { value: 500, configurable: true })
+    const move = (top: number) => act(() => {
+      el.scrollTop = top
+      el.dispatchEvent(new Event('scroll'))
+    })
+    await move(1000)
+    el.dispatchEvent(new WheelEvent('wheel', { deltaY: -24, bubbles: true }))
+    await move(976)
+    expect(snapshots.at(-1)).toBe(false)
+    await move(1000)
+    expect(snapshots.at(-1)).toBe(true)
+  })
 
   it('用户上滑看历史后再发送：不抢回底部；点回到底部后恢复跟随', async () => {
     const base = makeMessages(6)

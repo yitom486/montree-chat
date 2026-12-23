@@ -35,6 +35,7 @@ import type { PresentGenUiPatchEnvelope } from '@yitom/contracts'
 import { ChatPlanCard, type ChatPlanStepAction } from './chat-plan-card.js'
 import { ChatRichBlocks } from './chat-rich-blocks.js'
 import { MessageGenUiScopeProvider } from './chat-gen-ui-scope.js'
+import { PaceMarkdown } from './stream-motion.js'
 
 export interface AssistantBodyRenderContext {
   streaming: boolean
@@ -149,7 +150,7 @@ export function ChatMessageBubble({
   }
 
   const active = Boolean(message.streaming)
-  // 原文直接交给 Streamdown：分块与字符显现使用同一套原生调度。
+  // 始终先按原文拆卡片，只有默认 Markdown 尾段参与吐字。
   const renderText = message.text
   const markdownClassName = useMemo(
     () =>
@@ -164,7 +165,11 @@ export function ChatMessageBubble({
     if (renderMarkdown) {
       return <Fragment key={key}>{renderMarkdown({ text: mdText, streaming: mdStreaming, className: markdownClassName, theme })}</Fragment>
     }
-    return <ChatMarkdownLazy key={key} text={mdText} streaming={mdStreaming} className={markdownClassName} theme={theme} />
+    return (
+      <PaceMarkdown.Provider key={JSON.stringify([threadId, message.id, key])} value>
+        <ChatMarkdownLazy text={mdText} streaming={mdStreaming} className={markdownClassName} theme={theme} />
+      </PaceMarkdown.Provider>
+    )
   }
 
   if (message.role === 'system') {
@@ -282,7 +287,6 @@ export function ChatMessageBubble({
   const isUser = message.role === 'user'
   const hasRichBlocks = (message.richBlocks?.length ?? 0) > 0
   const showEmptyStreaming = !isUser && message.streaming && !message.text.trim() && !hasRichBlocks
-  // 排空期间保持流式外衣，避免闪烁切换
   const showStreaming = active && !isUser
   if (showEmptyStreaming && runStatus?.phase === 'thinking') return null
 

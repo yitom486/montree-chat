@@ -100,6 +100,27 @@
     word-break: break-word;
   }
 
+  @media (prefers-reduced-motion: no-preference) {
+    .markdown-preview.agent-md ::highlight(chat-ink-new) {
+      color: color-mix(in srgb, currentColor 52%, transparent);
+    }
+    .markdown-preview.agent-md ::highlight(chat-ink-soft) {
+      color: color-mix(in srgb, currentColor 64%, transparent);
+    }
+    .markdown-preview.agent-md ::highlight(chat-ink-mid) {
+      color: color-mix(in srgb, currentColor 74%, transparent);
+    }
+    .markdown-preview.agent-md ::highlight(chat-ink-light) {
+      color: color-mix(in srgb, currentColor 83%, transparent);
+    }
+    .markdown-preview.agent-md ::highlight(chat-ink-end) {
+      color: color-mix(in srgb, currentColor 91%, transparent);
+    }
+    .markdown-preview.agent-md ::highlight(chat-ink-last) {
+      color: color-mix(in srgb, currentColor 96%, transparent);
+    }
+  }
+
   .markdown-preview.agent-md > :first-child {
     margin-top: 0;
   }

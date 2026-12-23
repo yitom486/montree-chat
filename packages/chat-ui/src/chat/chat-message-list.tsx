@@ -54,7 +54,10 @@ import {
   type InlineGenUiRenderProps,
 } from './chat-ui-context.js'
 import { logAcpLayoutProbe } from '../primitives/layout-probe.js'
+import { isChatUiDev } from '../primitives/dev-log.js'
 import { cn } from '../primitives/cn.js'
+import { ListMotion, reduceMotion } from './stream-motion.js'
+import { useStreamFollow } from './use-stream-follow.js'
 
 /** 业务透传（与 `ChatMessageBubble` 同名同义，宿主原值直传）。 */
 type ChatMessageListBubbleContext = Omit<Pick<ComponentProps<typeof ChatMessageBubble>,
@@ -363,14 +366,18 @@ export const ChatMessageList = memo(function ChatMessageList(
     const curTop = el.scrollTop
     prevScrollTopRef.current = curTop
     const distance = el.scrollHeight - curTop - el.clientHeight
-    const near = distance <= 96
-    // 回到底部附近即视为不再看历史（含拖滚动条/键盘回底），恢复新回合跟随
+    const scrolledUp = prevTop !== null && curTop < prevTop - 1
+    if (scrolledUp && distance > 2 && Date.now() >= programmaticScrollUntilRef.current) {
+      userScrolledUpRef.current = true
+      programmaticScrollUntilRef.current = 0
+    }
+    const near = distance <= (userScrolledUpRef.current ? 2 : 96)
+    // 主动离底后，必须真正滚回底部才恢复跟随。
     if (near) {
       userScrolledUpRef.current = false
       programmaticScrollUntilRef.current = 0
     }
     const inProgrammaticScroll = Date.now() < programmaticScrollUntilRef.current
-    const scrolledUp = prevTop !== null && curTop < prevTop - 1
     // 非用户上翻导致的短暂离底（平滑滚底中或回合内高卡片撑高）不回写快照也不改窗口
     if (!near && !userScrolledUpRef.current && (inProgrammaticScroll || (streamingAnyRef.current && !scrolledUp))) {
       return
@@ -404,7 +411,10 @@ export const ChatMessageList = memo(function ChatMessageList(
     })
   }, [threadId])
 
-  // chunk 与正文高度变化交给 Viewport 的 autoScroll，避免两套跟滚互相抢位置。
+  // 每个列表独立跟随，缺少测量能力时交回 Viewport。
+  const { motion, supported } = useStreamFollow(
+    threadId, viewportRef, contentInnerRef, isNearBottomRef, userScrolledUpRef, streamingAnyRef,
+  )
 
   // 新发送提问或进入思考：重置贴底并滚到底部
   const lastUserMsgId = useMemo(
@@ -449,17 +459,14 @@ export const ChatMessageList = memo(function ChatMessageList(
       setChatWindow((prev) => (prev.start !== null ? { ...prev, start: null } : prev))
       const el = viewportRef.current
       if (el) {
-        const reduceMotion =
-          typeof window.matchMedia === 'function' &&
-          window.matchMedia('(prefers-reduced-motion: reduce)').matches
-        scrollToBottomOf(el, reduceMotion ? 'instant' : 'smooth')
+        scrollToBottomOf(el, reduceMotion() ? 'instant' : 'smooth')
       }
     }
     prevUserMsgIdRef.current = lastUserMsgId
   }, [lastUserMsgId])
 
   useEffect(() => {
-    if (prompting && isNearBottomRef.current) {
+    if (prompting && isNearBottomRef.current && !userScrolledUpRef.current) {
       const el = viewportRef.current
       if (el) {
         el.scrollTop = el.scrollHeight
@@ -502,7 +509,7 @@ export const ChatMessageList = memo(function ChatMessageList(
     setChatWindow((prev) => (prev.start !== null ? { ...prev, start: null } : prev))
     const el = viewportRef.current
     if (el) {
-      scrollToBottomOf(el, 'smooth')
+      scrollToBottomOf(el, reduceMotion() ? 'instant' : 'smooth')
     }
   }, [])
 
@@ -565,8 +572,6 @@ export const ChatMessageList = memo(function ChatMessageList(
       count: w.count + CHAT_HISTORY_PAGE_STEP,
     })
   }, [])
-  const loadMoreRef = useRef(loadMore)
-  loadMoreRef.current = loadMore
 
   // 前补导致内容增高：paint 前恢复偏移
   const windowKey = `${chatWindow.start ?? 'end'}-${chatWindow.count}-${messages.length}`
@@ -595,33 +600,33 @@ export const ChatMessageList = memo(function ChatMessageList(
   })
 
   // 滑到顶部自动向前补（懒加载）
+  const hasOlder = remainingOlder > 0
   useEffect(() => {
+    if (!hasOlder) return
     const el = contentInnerRef.current
     if (!el) return
     const scroller = viewportRef.current ?? resolveScrollViewport(el) ?? el.parentElement?.parentElement ?? el.parentElement
     if (!scroller) return
     let frame: number | null = null
-    const onScroll = (e?: Event) => {
+    let lastTop = scroller.scrollTop
+    const onScroll = () => {
+      const top = scroller.scrollTop
+      const movingUp = top < lastTop
+      lastTop = top
+      if (!movingUp || top > 200) return
       if (frame !== null) return
       frame = window.requestAnimationFrame(() => {
         frame = null
-        const target = (e?.target || e?.currentTarget || scroller) as HTMLElement
-        const st = typeof target?.scrollTop === 'number' ? target.scrollTop : scroller.scrollTop
-        const sh = typeof target?.scrollHeight === 'number' ? target.scrollHeight : scroller.scrollHeight
-        const ch = typeof target?.clientHeight === 'number' ? target.clientHeight : scroller.clientHeight
-        if (st > 200) return
-        if (sh > 0 && ch > 0 && sh <= ch) return
-        loadMoreRef.current()
+        if (scroller.scrollTop > top || scroller.scrollHeight <= scroller.clientHeight) return
+        loadMore()
       })
     }
     scroller.addEventListener('scroll', onScroll, { passive: true })
-    window.addEventListener('scroll', onScroll, { passive: true, capture: true })
     return () => {
       if (frame !== null) window.cancelAnimationFrame(frame)
       scroller.removeEventListener('scroll', onScroll)
-      window.removeEventListener('scroll', onScroll, { capture: true })
     }
-  }, [])
+  }, [hasOlder, loadMore])
 
   const pendingOrphan =
     pendingPermission != null &&
@@ -637,6 +642,7 @@ export const ChatMessageList = memo(function ChatMessageList(
   const prevStreamingAny = useRef(streamingAny)
 
   useEffect(() => {
+    if (!isChatUiDev()) return
     const flipped = prevStreamingAny.current !== streamingAny
     prevStreamingAny.current = streamingAny
     const id = window.requestAnimationFrame(() => {
@@ -652,13 +658,14 @@ export const ChatMessageList = memo(function ChatMessageList(
 
   return (
     <ChatUiProvider value={uiContext}>
+    <ListMotion.Provider value={motion}>
     <div className={cn('relative min-h-0 min-w-0 flex-1', rootClassName)} {...rootDomProps}>
       <AssistantRuntimeProvider runtime={runtime}>
         <ThreadPrimitive.Root className="flex-1 flex flex-col min-h-0 h-full">
           <ThreadPrimitive.Viewport
             ref={viewportRef}
             data-testid="chat-viewport"
-            autoScroll
+            autoScroll={!supported}
             scrollToBottomOnInitialize={false}
             scrollToBottomOnRunStart={false}
             scrollToBottomOnThreadSwitch={false}
@@ -792,6 +799,7 @@ export const ChatMessageList = memo(function ChatMessageList(
                 <button
                   type="button"
                   aria-label="回到底部"
+                  hidden={supported && chatWindow.start === null}
                   title="回到底部"
                   onClick={handleScrollToBottom}
                   className="absolute right-3 bottom-2.5 pointer-events-auto flex size-8 items-center justify-center rounded-full border border-border/80 bg-card/95 backdrop-blur text-muted-foreground hover:text-primary hover:border-primary/40 shadow-md transition-all active:scale-95 cursor-pointer disabled:invisible disabled:pointer-events-none"
@@ -805,6 +813,7 @@ export const ChatMessageList = memo(function ChatMessageList(
         </ThreadPrimitive.Root>
       </AssistantRuntimeProvider>
     </div>
+    </ListMotion.Provider>
     </ChatUiProvider>
   )
 })

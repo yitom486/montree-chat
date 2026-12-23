@@ -19,6 +19,10 @@ import rehypeRaw from 'rehype-raw'
 import rehypeSanitize from 'rehype-sanitize'
 import { createIncrementalMarkdownNormalizer, normalizeLatexDelimiters, normalizeRawSvgDataUriImages } from './md-normalize.js'
 import { animationPresetForFps, useDisplayFps } from './stream-animation.js'
+import { PaceMarkdown } from '../chat/stream-motion.js'
+import { usePacedText } from './use-paced-text.js'
+import { useStreamInk } from './use-stream-ink.js'
+import { StreamFrames } from './stream-frames.js'
 import { ChevronUp, Loader2, RefreshCw } from 'lucide-react'
 import { sanitizeAgentUrl } from '@yitom/chat-core'
 import {
@@ -155,13 +159,23 @@ function StreamingCode(props: React.ComponentProps<NonNullable<typeof defaultCom
   return <Code {...props} className={props.className ?? ('data-block' in props ? 'language-text' : undefined)} />
 }
 
+// 仅接受确定无 Markdown 语法的单行段落和分块器保留的行尾。
+// 排除缩进、实体、GFM 自动链接、裸标签以及插件分隔符，其他内容交给完整解析器。
+const literalParagraph = /^[\p{L}\p{M}\p{N}\p{Extended_Pictographic}\u200D，。！？、；：“”‘’（）《》【】…—·,!?;'" ]+\n*$/u
+
 const AgentBlock = memo(function AgentBlock(props: BlockProps) {
   const prefix = useContext(AnchorPrefix)
+  const paced = useContext(PaceMarkdown)
   const plugins = useMemo(() => props.rehypePlugins?.map((plugin) =>
     Array.isArray(plugin) && plugin[0] === rehypeAgentAnchors
       ? [rehypeAgentAnchors, { prefix, blockIndex: props.index }] : plugin,
   ) as BlockProps['rehypePlugins'], [props.rehypePlugins, props.index, prefix])
-  // 只保留稳定块壳；文字显现交给 Block 的原生 animatePlugin，不叠加整块淡入。
+  // 复用正文组件及宿主 transformChildren。自定义 p 需要完整的语法树节点。
+  if (paced && props.components?.p === agentComponents.p && !props.dir && !props.animatePlugin &&
+      !props.content.startsWith(' ') && literalParagraph.test(props.content)) {
+    return <div><agentComponents.p>{props.content.trimEnd()}</agentComponents.p></div>
+  }
+  // 只保留稳定块壳，不叠加整块淡入。
   return (
     <div>
       <Block {...props} rehypePlugins={plugins} />
@@ -447,10 +461,12 @@ export const ChatMarkdown = memo(function ChatMarkdown({
     config: { ...STREAMDOWN_MERMAID_BASE, theme: resolveMermaidTheme(theme) },
     errorComponent: MermaidErrorFallback,
   }) as NonNullable<React.ComponentProps<typeof Streamdown>['mermaid']>, [theme])
-  // 动画预设动态化：rAF 微采样实测刷新率后选档（高刷收紧/低端放宽/缺省默认档）。
-  // reduced-motion 不在这里关动画——冻结语义由 CSS 负责（时长压 0，元素保留），
-  // 直接关会打乱 E2E 锁定的视觉契约。测速完成前先用默认档渲染，落定后切档一次。
-  const displayFps = useDisplayFps()
+  // 默认聊天气泡只排版已揭示的前缀，独立 Markdown 保留原生逐字淡入。
+  const paced = useContext(PaceMarkdown)
+  const frames = useMemo(() => paced && streaming ? new StreamFrames() : null, [paced, streaming])
+  const visible = usePacedText(text, frames)
+  useStreamInk(rootRef, visible, frames)
+  const displayFps = useDisplayFps(!paced && streaming ? 25 : 0)
   const animation = useMemo(() => animationPresetForFps(displayFps), [displayFps])
   // 顺序即 Streamdown 内置链（raw → sanitize → harden）：raw 先把裸 HTML
   // 转成元素（只解析不放行），sanitize 按 agentSanitizeSchema 剥离——
@@ -468,23 +484,27 @@ export const ChatMarkdown = memo(function ChatMarkdown({
   if (!normalizeRef.current) {
     // 顺序：SVG 规范化 → 货币 $ 转义（只看原文手写 $）→ LaTeX 定界符规范
     // （`\(2+2\)`→`$2+2$`，不受转义影响）。流式增量按顶层空行缓存已完成段落。
-    normalizeRef.current = createIncrementalMarkdownNormalizer((segment) =>
-      normalizeLatexDelimiters(escapeCurrencyDollars(normalizeRawSvgDataUriImages(segment))),
-    )
+    normalizeRef.current = createIncrementalMarkdownNormalizer((segment) => {
+      // 普通尾段没有这些起始字符，跳过逐字符的货币扫描和公式、图片替换。
+      if (!segment.includes('$') && !segment.includes('\\') && !segment.includes('![')) return segment
+      return normalizeLatexDelimiters(escapeCurrencyDollars(normalizeRawSvgDataUriImages(segment)))
+    })
   }
-  const source = useMemo(() => normalizeRef.current!(text), [text])
+  const source = useMemo(() => normalizeRef.current!(visible), [visible])
   const activePlugins = useMemo(() => resolveStreamdownPlugins(source), [source])
   // Streamdown 分块解析：跨块标题链接在 DOM 提交后绑定首个同名标题，
   // 仅修正锚点属性，不重新灌入正文或重建代码/图表。
   useLayoutEffect(() => {
     const root = rootRef.current
-    if (!root) return
+    if (!root || !source.includes('#')) return
+    const anchors = root.querySelectorAll<HTMLAnchorElement>('a[href^="#"]')
+    if (!anchors.length) return
     const headings = new Map<string, string>()
     for (const heading of root.querySelectorAll<HTMLElement>('[data-agent-heading]')) {
       const key = heading.dataset.agentHeading!
       if (!headings.has(key)) headings.set(key, heading.id)
     }
-    for (const anchor of root.querySelectorAll<HTMLAnchorElement>('a[href^="#"]')) {
+    for (const anchor of anchors) {
       let key = anchor.getAttribute('href')!.slice(1)
       try { key = decodeURIComponent(key) } catch { continue }
       const target = headings.get(key)
@@ -517,7 +537,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({
         key={theme}
         mode="streaming"
         isAnimating={streaming}
-        animated={animation}
+        animated={paced ? false : animation}
         lineNumbers
         translations={STREAMDOWN_TRANSLATIONS}
         codeBlockMaxHeight={360}
