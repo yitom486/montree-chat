@@ -31,5 +31,8 @@
     "type": "git",
     "url": "https://github.com/yitom486/montree-chat"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "dependencies": {
+    "@yitom/genui-core": "^0.1.0"
+  }
 }

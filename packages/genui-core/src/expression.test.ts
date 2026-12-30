@@ -5,7 +5,7 @@ import {
   evaluateGenUiExpr,
   interpolateGenUiString,
   resolveGenUiValue,
-} from './gen-ui-expr.js'
+} from './expression.js'
 
 describe('gen-ui-expr safe local evaluator', () => {
   it('evaluates arithmetic, comparisons, ternary, and built-in functions', () => {

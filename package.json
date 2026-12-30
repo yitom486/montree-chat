@@ -11,6 +11,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint:ext": "bun scripts/check-ext.ts",
+    "build:genui": "bun scripts/build.ts --genui",
+    "test:genui": "vitest run packages/genui-core packages/genui-react scripts/genui-boundaries.test.ts",
     "build": "bun scripts/build.ts",
     "prepublishOnly": "bun run build"
   },

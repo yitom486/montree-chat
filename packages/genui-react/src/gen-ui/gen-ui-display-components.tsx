@@ -15,7 +15,7 @@ import {
 } from 'lucide-react'
 import { cn } from '../primitives/cn.js'
 import { GenUiChart, type GenUiChartSeries } from './gen-ui-chart.js'
-import { resolveGenUiValue } from './gen-ui-expr.js'
+import { resolveGenUiValue } from '@yitom/genui-core/expression'
 import { num, rNum, rStr, renderGenUiRichText, renderInlineFormattedText, str } from './gen-ui-helpers.js'
 import type { GenUiComponentProps } from './gen-ui-types.js'
 

@@ -1,5 +1,5 @@
 import { useId, useMemo } from 'react'
-import { evaluateGenUiExpr } from './gen-ui-expr.js'
+import { evaluateGenUiExpr } from '@yitom/genui-core/expression'
 import { num, rStr } from './gen-ui-helpers.js'
 import { sanitizeInlineSvg } from './gen-ui-svg-sanitize.js'
 import type { GenUiComponentProps } from './gen-ui-types.js'

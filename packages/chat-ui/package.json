@@ -25,7 +25,9 @@
     "remark-breaks": "^4.0.0",
     "remark-gfm": "^4.0.1",
     "streamdown": "^2.7.0",
-    "tailwind-merge": "^3.6.0"
+    "tailwind-merge": "^3.6.0",
+    "@yitom/genui-core": "^0.1.0",
+    "@yitom/genui-react": "^0.1.0"
   },
   "peerDependencies": {
     "@openuidev/react-lang": "^1.2.1",
@@ -33,7 +35,9 @@
     "react-dom": "^19.2.0"
   },
   "peerDependenciesMeta": {
-    "@openuidev/react-lang": { "optional": true }
+    "@openuidev/react-lang": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@openuidev/react-lang": "^1.2.1",

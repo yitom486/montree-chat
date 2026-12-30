@@ -869,7 +869,7 @@ export function buildGenUiToolDescription(
     `可用组件目录（共 ${entries.length} 种）：`,
     ...formatCatalogSection(entries),
     GEN_UI_CALL_TOOL_LINE,
-    '调用成功后可用 ```montree-present 围栏（正文只写返回的 id）在正文段落间引用卡片；传入已有卡片的 `targetId` 或使用 `patch_ui` 可原地更新卡片。',
+    '传入已有卡片的 `targetId` 或使用 `patch_ui` 可原地更新卡片。',
   ].join('\n')
 }
 
@@ -899,7 +899,7 @@ export function buildGenUiInlinePrompt(
 
 /**
  * 跨模型安全、零递归 `$ref` 的标准 MCP 工具定义描述与 JSON Schema。
- * 任意集成 `@yitom/chat-ui` 的 MCP 服务端均可直接复用注册 `render_ui` / `montree_render_ui`。
+ * 服务端可复用这些描述和 Schema 注册自己的工具。
  */
 export const GEN_UI_TOOL_DESCRIPTION = buildGenUiToolDescription()
 

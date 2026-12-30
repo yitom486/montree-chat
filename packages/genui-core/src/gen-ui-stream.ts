@@ -18,7 +18,7 @@ import {
   PRESENT_MAX_TITLE_CHARS,
   PRESENT_SCHEMA_VERSION,
   type PresentGenUi,
-} from './present-result.js'
+} from './envelope.js'
 
 export const GEN_UI_DEFAULT_INLINE_TITLE = '交互视图'
 
