@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { PACKAGE_ORDER, GENUI_PACKAGES, releasePlan } from './packages.js'
+import { createRequire } from 'node:module'
+import { PACKAGE_ORDER, releaseTag } from './packages.js'
 
 interface PackageMeta {
   dirName: string
@@ -27,25 +28,29 @@ const metas: PackageMeta[] = PACKAGE_ORDER.map((dirName) => {
 
 const ref = process.env.GITHUB_REF_NAME ?? ''
 const versions = Object.fromEntries(metas.map((m) => [m.dirName, m.version]))
-const plan = releasePlan(ref, versions)
-const names: readonly string[] = plan.packages
-const selected = metas.filter((m) => names.includes(m.dirName))
+const tag = releaseTag(versions)
+const requested = process.env.GITHUB_EVENT_NAME === 'workflow_dispatch'
+  ? 'pkg-v' + process.env.RELEASE_VERSION
+  : ref
+if (requested.startsWith('pkg-v') && requested !== tag) throw new Error('Expected ' + tag)
 if (process.argv.includes('--check')) {
-  console.log(`publish check ok: ${plan.genuiTag}, ${plan.chatTag}. Selected: ${names.join(' -> ')}`)
+  console.log('publish check ok:', tag, PACKAGE_ORDER.join(' -> '))
   process.exit(0)
 }
-if (ref !== plan.chatTag && ref !== plan.genuiTag) throw new Error('A matching release tag is required')
+if (requested !== tag) throw new Error('A matching Chat SDK release is required')
 
-if (ref === plan.chatTag) {
-  // Fail before publishing any chat package if the new dependency is missing.
-  for (const name of GENUI_PACKAGES) {
-    const id = `@yitom/${name}@${versions[name]}`
-    const check = spawnSync('npm', ['view', id, 'version'], { stdio: 'ignore', shell: process.platform === 'win32' })
-    if (check.status !== 0) throw new Error(`Cannot resolve ${id}. Check the registry and ${plan.genuiTag} first.`)
+// Check both installed versions against npm before publishing any of the five packages.
+const requireUi = createRequire(join(root, 'packages/chat-ui/package.json'))
+for (const name of ['@yitom/genui-core', '@yitom/genui-react']) {
+  const { version } = requireUi(name + '/package.json')
+  const check = spawnSync('npm', ['view', name + '@' + version, 'version', '--registry=https://registry.npmjs.org/'],
+    { encoding: 'utf8', shell: process.platform === 'win32' })
+  if (check.status !== 0 || check.stdout.trim() !== version) {
+    throw new Error('GenUI dependency unavailable on npm: ' + name + '@' + version)
   }
 }
 
-for (const meta of selected) {
+for (const meta of metas) {
   const id = `${meta.name}@${meta.version}`
   const check = spawnSync('npm', ['view', id, 'version'], { stdio: 'ignore', shell: process.platform === 'win32' })
   if (check.status === 0) {

@@ -103,27 +103,6 @@
         "@yitom/genui-core": "^0.1.0",
       },
     },
-    "packages/genui-core": {
-      "name": "@yitom/genui-core",
-      "version": "0.1.0",
-    },
-    "packages/genui-react": {
-      "name": "@yitom/genui-react",
-      "version": "0.1.0",
-      "dependencies": {
-        "@base-ui-components/react": "^1.0.0-rc.0",
-        "@yitom/genui-core": "^0.1.0",
-        "class-variance-authority": "^0.7.1",
-        "clsx": "^2.1.1",
-        "katex": "^0.16.47",
-        "lucide-react": "^1.35.0",
-        "tailwind-merge": "^3.6.0",
-      },
-      "peerDependencies": {
-        "react": "^19.2.0",
-        "react-dom": "^19.2.0",
-      },
-    },
   },
   "packages": {
     "@agentclientprotocol/sdk": ["@agentclientprotocol/sdk@1.9.0", "https://registry.npmmirror.com/@agentclientprotocol/sdk/-/sdk-1.9.0.tgz", { "peerDependencies": { "zod": "^3.25.0 || ^4.0.0" } }, "sha512-saCOTPYBK1iqWqJFAYHXbg3+zCoFXyZZFoqQAwdTWkbrZZPpAETr80QOnYr2l+dzPwL0jpNhn3eDY8MoEIDbUA=="],
@@ -478,9 +457,9 @@
 
     "@yitom/contracts": ["@yitom/contracts@workspace:packages/contracts"],
 
-    "@yitom/genui-core": ["@yitom/genui-core@workspace:packages/genui-core"],
+    "@yitom/genui-core": ["@yitom/genui-core@0.1.0", "", {}, "sha512-4thQC1fJbk5U61dpRi7DsEfDZYMink81RRWKlny5T+SnJ07ywTLFZXFwGTgwmAGpFrhkTCH3BqC/TL4aTJwACQ=="],
 
-    "@yitom/genui-react": ["@yitom/genui-react@workspace:packages/genui-react"],
+    "@yitom/genui-react": ["@yitom/genui-react@0.1.0", "", { "dependencies": { "@base-ui-components/react": "^1.0.0-rc.0", "@yitom/genui-core": "^0.1.0", "class-variance-authority": "^0.7.1", "clsx": "^2.1.1", "katex": "^0.16.47", "lucide-react": "^1.35.0", "tailwind-merge": "^3.6.0" }, "peerDependencies": { "react": "^19.2.0", "react-dom": "^19.2.0" } }, "sha512-ajCRhEK8z9haXDiI/mWN8y4Xi3Nwc+z+ny0Sb3x1WV33tnNZMaEEoIZTq45suKgB/pIUmAPeOEXuMKotfFA4mA=="],
 
     "aria-hidden": ["aria-hidden@1.2.6", "https://registry.npmmirror.com/aria-hidden/-/aria-hidden-1.2.6.tgz", { "dependencies": { "tslib": "^2.0.0" } }, "sha512-ik3ZgC9dY/lYVVM++OISsaYDeg1tb0VtP5uL3ouh1koGOaUMDPpbFIei4JkFimWUFPn90sbMNMXQAIVOlnYKJA=="],
 

@@ -12,11 +12,7 @@
     "src",
     "../../import-meta.d.ts"
   ],
-  "references": [
-    {
-      "path": "../genui-core/tsconfig.build.json"
-    }
-  ],
+  "references": [],
   "exclude": [
     "src/**/*.test.ts",
     "src/**/*.test.tsx"

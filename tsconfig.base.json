@@ -12,10 +12,6 @@
     "types": ["node", "react", "react-dom"],
     "noEmitOnError": true,
     "paths": {
-      "@yitom/genui-core": ["./packages/genui-core/src/index.ts"],
-      "@yitom/genui-core/*": ["./packages/genui-core/src/*"],
-      "@yitom/genui-react": ["./packages/genui-react/src/index.ts"],
-      "@yitom/genui-react/*": ["./packages/genui-react/src/*"],
       "@yitom/contracts": ["./packages/contracts/src/index.ts"],
       "@yitom/contracts/core/*": ["./packages/contracts/src/core/*"],
       "@yitom/contracts/types/*": ["./packages/contracts/src/types/*"],

@@ -5,7 +5,7 @@ Montree 桌面与阅读器专属逻辑（`reader-core`、`annotations`、桌面 
 
 ## 独立使用 GenUI
 
-没有聊天界面的项目可直接用 [GenUI React](packages/genui-react/README.md) 的 `<GenUI source={jsonl} />`。只做协议解析、表达式计算、状态管理和 Patch 的项目可使用 [GenUI Core](packages/genui-core/README.md)。两个包均不依赖聊天 SDK。
+GenUI 的协议、解析器和 React 渲染器已迁至 [yitom486/genui](https://github.com/yitom486/genui)。`@yitom/contracts` 从 npm 引入 `@yitom/genui-core`，`@yitom/chat-ui` 从 npm 引入 Core 和 `@yitom/genui-react`。本仓库可独立安装和构建。
 
 聊天项目可继续使用 `@yitom/chat/gen-ui`、`@yitom/chat-ui/gen-ui` 和原有样式配置。聊天适配器负责线程信息、工具桥和模型追问。
 
@@ -13,8 +13,6 @@ Montree 桌面与阅读器专属逻辑（`reader-core`、`annotations`、桌面 
 
 | 包 | 说明 |
 |---|---|
-| `@yitom/genui-core` | 零运行时依赖的 GenUI 协议与解析器 |
-| `@yitom/genui-react` | 独立渲染、组件目录、共享作用域与交互 |
 | `@yitom/chat` | **统一出口聚合包**：聚合四包、样式与子路径，推荐外部项目消费此单包 |
 | `@yitom/contracts` | 通用基础契约：`Result`/`AppError`、ACP DTO、通用呈现/Artifact/GenUI/MCP App 协议 |
 | `@yitom/chat-core` | 聊天纯逻辑：feed 归约（支持宿主扩展钩子）、时间线分组、工具展示映射（零 React） |
@@ -38,21 +36,18 @@ Montree 桌面与阅读器专属逻辑（`reader-core`、`annotations`、桌面 
 
 ```bash
 bun install
-bun run build:genui # 只构建 GenUI 两包
-bun run test:genui  # 只运行 GenUI 两包的测试
 bun run typecheck   # 全包类型检查（@yitom/* 经 tsconfig paths 指源码）
 bun run lint:ext    # 原生 ESM 相对导入扩展名检查
 bun run test        # vitest 全包（同上，见 vitest.config.ts）
 bun run build       # 按依赖拓扑逐包 emit 到 dist
 ```
 
-## 分组发版
+## 发版
 
-GenUI 两包组内同步版本。聊天五包（`contracts`、`chat-core`、`chat-ui`、`chat-session`、`chat`）保持组内同步版本。两组可分别发版。使用 overrides 时只锁定对应组，避免给全部 `@yitom/*` 强制指定同一版本。
+五个聊天包保持版本一致，按依赖顺序发布。只在 [GenUI 仓库](https://github.com/yitom486/genui) 发布 GenUI。本仓库通过 npm 消费其已发布版本。
 
 ```bash
-GITHUB_REF_NAME=pkg-v0.1.0-genui bun scripts/publish.ts --check
-GITHUB_REF_NAME=pkg-v0.6.0 bun scripts/publish.ts --check
+bun scripts/publish.ts --check
 ```
 
-实际发布由 GitHub Actions 的 `publish.yml` 执行。首次按顺序发布 `pkg-v0.1.0-genui`、`pkg-v0.6.0`，等待前者在 npm 可用后再推后者。工作流校验版本和标签，在组内按依赖顺序发布，跳过已存在的版本。仓库需要配置 `NPM_TOKEN` 与对应的发布权限。
+在默认分支手动运行 GitHub Actions 的 `publish.yml` 并输入版本，或推送版本标签（例如 `pkg-v0.6.0`）。工作流先校验依赖和版本，然后发布五个聊天包。支持 npm Trusted Publishing 或本仓库的 `NPM_TOKEN`。
