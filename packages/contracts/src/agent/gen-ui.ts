@@ -491,6 +491,7 @@ export function normalizeGenUiSpec(raw: unknown): GenUiNormalizeResult {
     source = {
       root: inferredRootId,
       elements: { [inferredRootId]: raw },
+      sharedScope: raw.sharedScope,
       ...(raw.state !== undefined ? { state: raw.state } : {}),
       ...(raw.computed !== undefined ? { computed: raw.computed } : {}),
     }
@@ -843,6 +844,9 @@ function formatCatalogSection(entries: readonly GenUiCatalogComponentMeta[]): st
 const GEN_UI_EXPRESSION_LINE =
   '本地 0ms 表达式运行时：在 `computed` 定义表达式（支持 `+ - * / % < <= > >= == != && || ! ?:` 与 `has(arr,v)/count(arr)/sum/min/max/clamp/round/abs/if`），在展示文本/数值/`Table.rows`/`Chart.data`/`SvgVisual.svg` 中用 `{{expr}}` 插值，在任意元素用 `visibleWhen` 控制条件显隐。'
 
+const GEN_UI_SCOPE_LINE =
+  '需跨卡联动时，同一回答内的相关卡片使用相同的 sharedScope（1–40 位英文、数字、_ . : -）及状态键。内联示例：`{"meta":{"sharedScope":"watch"}}`。无关卡片省略此字段。'
+
 const GEN_UI_STATE_TYPE_LINE =
   '交互控件 state 值类型速查：Slider/Stepper→number，Switch→boolean，Segmented/Tabs/Select/Tree→string，Select(multi)/Checklist→string[]。'
 
@@ -858,9 +862,10 @@ export function buildGenUiToolDescription(
   const entries = mergeCatalogMeta(extraComponents)
   return [
     '渲染声明式交互 UI 卡片（纯展示与本地交互，不修改文件）。',
-    '参数契约：`{ title, summary?, root, elements, state?, computed?, submitLabel?, targetId? }`；每个 element 为 `{ type, props?, children?, visibleWhen? }`，`children` 为子元素 ID 数组（支持嵌套对象自动拍平与常见属性别名归一化）。',
+    '参数契约：`{ title, summary?, root, elements, state?, computed?, sharedScope?, submitLabel?, targetId? }`；每个 element 为 `{ type, props?, children?, visibleWhen? }`，`children` 为子元素 ID 数组（支持嵌套对象自动拍平与常见属性别名归一化）。',
     GEN_UI_EXPRESSION_LINE,
     GEN_UI_STATE_TYPE_LINE,
+    GEN_UI_SCOPE_LINE,
     `可用组件目录（共 ${entries.length} 种）：`,
     ...formatCatalogSection(entries),
     GEN_UI_CALL_TOOL_LINE,
@@ -885,6 +890,7 @@ export function buildGenUiInlinePrompt(
     '- 黄金范例 2（安全内联矢量图 + 0ms 滑块联动，SVG 属性用单引号）：\n  `{"state":{"pct":60},"computed":{"w":"pct * 2"}}`\n  `{"type":"Slider","props":{"id":"pct","label":"占比","min":10,"max":100,"unit":"%"}}`\n  `{"type":"SvgVisual","props":{"svg":"<svg viewBox=\'0 0 220 36\'><rect x=\'0\' y=\'8\' width=\'{{w}}\' height=\'20\' rx=\'6\' fill=\'var(--chart-1)\'/><text x=\'8\' y=\'22\' fill=\'var(--primary-foreground)\' font-size=\'11\'>{{pct}}%</text></svg>"}}`',
     GEN_UI_EXPRESSION_LINE,
     GEN_UI_STATE_TYPE_LINE,
+    GEN_UI_SCOPE_LINE,
     `可用组件目录（共 ${entries.length} 种）：`,
     ...formatCatalogSection(entries),
     GEN_UI_CALL_TOOL_LINE,
@@ -913,6 +919,10 @@ const GEN_UI_FORGIVING_CHILDREN_SCHEMA = {
 export const GEN_UI_TOOL_INPUT_SCHEMA = {
   type: 'object',
   properties: {
+    sharedScope: {
+      type: 'string', pattern: GEN_UI_SHARED_SCOPE_RE.source, maxLength: 40,
+      description: '可选：在同一个共享域内跨卡片联动状态',
+    },
     targetId: { type: 'string', maxLength: 160, description: '可选：传入已有卡片 ID 进行整卡替换/复用同一卡位' },
     title: { type: 'string', maxLength: 200, description: '卡片标题' },
     summary: { type: 'string', maxLength: 1000, description: '可选副标题或一句话摘要' },

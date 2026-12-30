@@ -316,3 +316,16 @@ describe('gen-ui contract & tolerant validation', () => {
     expect(cId && singleRootEnvelope.value.spec.elements[cId]?.props?.content).toBe('ok')
   })
 })
+
+it('documents sharedScope and preserves it for flat, nested and wrapped tool inputs', () => {
+  expect(buildGenUiInlinePrompt()).toContain('{"meta":{"sharedScope":"watch"}}')
+  expect(buildGenUiToolDescription()).toContain('sharedScope')
+  expect(GEN_UI_TOOL_INPUT_SCHEMA.properties.sharedScope.maxLength).toBe(40)
+  const text = { type: 'Text', props: { content: 'episode' } }
+  for (const shape of [text, { elements: { root: text } }, { spec: text }]) {
+    const result = buildGenUiPresentResult({ title: 'Test', sharedScope: 'watch', ...shape })
+    expect(result.ok && result.value.spec.sharedScope).toBe('watch')
+  }
+  const unsafe = buildGenUiPresentResult({ title: 'Test', sharedScope: '__proto__', ...text })
+  expect(unsafe.ok && unsafe.value.spec.sharedScope).toBeUndefined()
+})
