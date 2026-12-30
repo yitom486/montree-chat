@@ -2,8 +2,8 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
-import { MessageGenUiScopeProvider } from '../chat/chat-gen-ui-scope.js'
-import { InlineGenUiCard } from './gen-ui-inline-card.js'
+import { GenUiScopeProvider } from '../scope.js'
+import { GenUI } from '../source.js'
 
 function mountPair() {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -22,14 +22,14 @@ function mountPair() {
   ].join('\n')
   function render(episode?: number) {
     act(() => root.render(
-      <MessageGenUiScopeProvider>
-        <InlineGenUiCard cardId="a" raw={first} closed streaming={false} bare />
-        <InlineGenUiCard cardId="b" raw={second} closed streaming={false} zoomable={false}
+      <GenUiScopeProvider>
+        <GenUI cardId="a" source={first} streaming={false} bare />
+        <GenUI cardId="b" source={second} streaming={false} zoomable={false}
           renderHeaderActions={header} onCallTool={tool}
           patches={episode === undefined ? [] : [{
             schemaVersion: 1, kind: 'gen-ui-patch', targetId: 'b', patch: { state: { episode } },
           }]} />
-      </MessageGenUiScopeProvider>,
+      </GenUiScopeProvider>,
     ))
   }
   render()

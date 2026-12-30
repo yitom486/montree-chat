@@ -1,12 +1,7 @@
 import { useMemo } from 'react'
-import {
-  applyPresentGenUiPatch,
-  parseGenUiStream,
-  toInlinePresentGenUi,
-  type GenUiChrome,
-} from '@yitom/contracts'
+import type { GenUiChrome } from '@yitom/contracts'
+import { GenUiSource } from '@yitom/genui-react'
 import { useChatUiContext, type InlineGenUiRenderProps } from '../chat/chat-ui-context.js'
-import { cn } from '../primitives/cn.js'
 import { GenUiCard } from './gen-ui-card.js'
 import type { GenUiCardProps, GenUiCatalog, GenUiState } from './gen-ui-types.js'
 
@@ -58,14 +53,6 @@ export function InlineGenUiCard({
     renderMermaid,
   } = useChatUiContext()
 
-  // 未闭合流式期间按最后一次换行截断，避免行中逐 token 重算整张组件树
-  const effectiveRaw = closed
-    ? raw
-    : (() => {
-        const lastNl = raw.lastIndexOf('\n')
-        return lastNl >= 0 ? raw.slice(0, lastNl + 1) : ''
-      })()
-  const parsed = useMemo(() => parseGenUiStream(effectiveRaw, { closed }), [effectiveRaw, closed])
   const isStreaming = !closed && streaming
 
   const mergedCatalog = useMemo<GenUiCatalog | undefined>(() => {
@@ -79,80 +66,7 @@ export function InlineGenUiCard({
     [cardId, getGenUiInitialState, initialState],
   )
 
-  const present = useMemo(() => {
-    let cur = toInlinePresentGenUi(cardId, parsed)
-    if (!cur || !patches?.length) return cur
-    for (const patchEnv of patches) {
-      const applied = applyPresentGenUiPatch(cur, patchEnv)
-      if (applied.ok) cur = applied.value
-    }
-    return cur
-  }, [cardId, parsed, patches])
-
-  if (parsed.failed) {
-    return (
-      <div
-        role="status"
-        data-testid="gen-ui-inline-error"
-        className={cn(
-          'rounded-xl border border-border/60 bg-card px-3 py-2 text-xs text-muted-foreground',
-          className,
-        )}
-      >
-        暂时无法渲染交互卡片。
-      </div>
-    )
-  }
-
-  if (!present) {
-    const resolvedSkeletonChrome: GenUiChrome = bare ? 'bare' : (chrome ?? parsed.chrome ?? 'minimal')
-    if (resolvedSkeletonChrome === 'bare') {
-      return (
-        <div
-          data-testid="gen-ui-inline-skeleton"
-          aria-busy="true"
-          className={cn('space-y-2 py-1', className)}
-        >
-          <div className="h-3.5 w-1/3 animate-pulse rounded bg-muted/50 motion-reduce:animate-none" />
-          <div className="h-8 w-full animate-pulse rounded-lg bg-muted/40 motion-reduce:animate-none" />
-        </div>
-      )
-    }
-    return (
-      <div
-        data-testid="gen-ui-inline-skeleton"
-        aria-busy="true"
-        className={cn(
-          '@container rounded-xl border border-border/45 bg-card/50 px-3 py-2.5 space-y-2',
-          className,
-        )}
-      >
-        <div className="flex min-w-0 items-center gap-1.5">
-          <h4 className="truncate text-xs font-semibold tracking-tight text-foreground/90">
-            {parsed.title}
-          </h4>
-          {parsed.summary ? (
-            <span className="truncate text-[11px] text-muted-foreground">· {parsed.summary}</span>
-          ) : null}
-          <span
-            aria-label="正在生成"
-            className="inline-block size-1.5 shrink-0 animate-pulse rounded-full bg-primary/70 motion-reduce:animate-none"
-          />
-        </div>
-        <div className="h-9 w-full animate-pulse rounded-lg bg-muted/45 motion-reduce:animate-none" />
-      </div>
-    )
-  }
-
-  const effectiveChrome: GenUiChrome = bare ? 'bare' : (chrome ?? present.chrome ?? 'minimal')
   const effectiveOnCallTool = onCallTool ?? onGenUiCallTool
-  const effectiveOnAction =
-    onAction || onGenUiAction
-      ? (action: string, payload?: Record<string, unknown>) => {
-          onAction?.(action, payload)
-          onGenUiAction?.(action, payload, { cardId, title: parsed.title })
-        }
-      : undefined
   const effectiveOnStateChange =
     onStateChange || onGenUiStateChange
       ? (s: GenUiState, rs: GenUiState) => {
@@ -162,23 +76,31 @@ export function InlineGenUiCard({
       : undefined
 
   return (
-    <GenUiCard
-      result={present}
-      threadId={threadId}
-      streaming={isStreaming}
-      prompting={prompting}
-      initialState={effectiveInitialState}
-      onStateChange={effectiveOnStateChange}
-      catalog={mergedCatalog}
-      onSubmit={onSubmit}
-      onCallTool={effectiveOnCallTool}
-      onAction={effectiveOnAction}
-      renderHeaderActions={isStreaming ? undefined : renderHeaderActions}
-      renderMermaid={renderMermaid}
-      chrome={effectiveChrome}
-      bare={bare}
-      zoomable={zoomable}
-      className={className}
-    />
+    <GenUiSource cardId={cardId} raw={raw} closed={closed} patches={patches}
+      chrome={chrome} bare={bare} className={className}>
+      {(present, title) => (
+        <GenUiCard
+          result={present}
+          threadId={threadId}
+          streaming={isStreaming}
+          prompting={prompting}
+          initialState={effectiveInitialState}
+          onStateChange={effectiveOnStateChange}
+          catalog={mergedCatalog}
+          onSubmit={onSubmit}
+          onCallTool={effectiveOnCallTool}
+          onAction={onAction || onGenUiAction ? (action, payload) => {
+            onAction?.(action, payload)
+            onGenUiAction?.(action, payload, { cardId, title })
+          } : undefined}
+          renderHeaderActions={isStreaming ? undefined : renderHeaderActions}
+          renderMermaid={renderMermaid}
+          chrome={bare ? 'bare' : (chrome ?? present.chrome ?? 'minimal')}
+          bare={bare}
+          zoomable={zoomable}
+          className={className}
+        />
+      )}
+    </GenUiSource>
   )
 }

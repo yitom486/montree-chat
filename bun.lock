@@ -69,6 +69,8 @@
         "@streamdown/mermaid": "1.0.3",
         "@yitom/chat-core": "^0.6.0",
         "@yitom/contracts": "^0.6.0",
+        "@yitom/genui-core": "^0.1.0",
+        "@yitom/genui-react": "^0.1.0",
         "class-variance-authority": "^0.7.1",
         "clsx": "^2.1.1",
         "katex": "^0.16.47",
@@ -97,6 +99,30 @@
     "packages/contracts": {
       "name": "@yitom/contracts",
       "version": "0.6.0",
+      "dependencies": {
+        "@yitom/genui-core": "^0.1.0",
+      },
+    },
+    "packages/genui-core": {
+      "name": "@yitom/genui-core",
+      "version": "0.1.0",
+    },
+    "packages/genui-react": {
+      "name": "@yitom/genui-react",
+      "version": "0.1.0",
+      "dependencies": {
+        "@base-ui-components/react": "^1.0.0-rc.0",
+        "@yitom/genui-core": "^0.1.0",
+        "class-variance-authority": "^0.7.1",
+        "clsx": "^2.1.1",
+        "katex": "^0.16.47",
+        "lucide-react": "^1.35.0",
+        "tailwind-merge": "^3.6.0",
+      },
+      "peerDependencies": {
+        "react": "^19.2.0",
+        "react-dom": "^19.2.0",
+      },
     },
   },
   "packages": {
@@ -451,6 +477,10 @@
     "@yitom/chat-ui": ["@yitom/chat-ui@workspace:packages/chat-ui"],
 
     "@yitom/contracts": ["@yitom/contracts@workspace:packages/contracts"],
+
+    "@yitom/genui-core": ["@yitom/genui-core@workspace:packages/genui-core"],
+
+    "@yitom/genui-react": ["@yitom/genui-react@workspace:packages/genui-react"],
 
     "aria-hidden": ["aria-hidden@1.2.6", "https://registry.npmmirror.com/aria-hidden/-/aria-hidden-1.2.6.tgz", { "dependencies": { "tslib": "^2.0.0" } }, "sha512-ik3ZgC9dY/lYVVM++OISsaYDeg1tb0VtP5uL3ouh1koGOaUMDPpbFIei4JkFimWUFPn90sbMNMXQAIVOlnYKJA=="],
 

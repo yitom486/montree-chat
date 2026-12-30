@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { PACKAGE_ORDER } from './packages.js'
+import { PACKAGE_ORDER, GENUI_PACKAGES, releasePlan } from './packages.js'
 
 interface PackageMeta {
   dirName: string
@@ -25,31 +25,27 @@ const metas: PackageMeta[] = PACKAGE_ORDER.map((dirName) => {
   return { dirName, dir, name: pkg.name, version: pkg.version }
 })
 
-const versions = new Set(metas.map((m) => m.version))
-if (versions.size !== 1) {
-  console.error('lockstep version mismatch across packages:')
-  for (const m of metas) {
-    console.error(`  ${m.dirName} (${m.name}): ${m.version}`)
-  }
-  process.exit(1)
-}
-
-const version = metas[0]!.version
-const refName = process.env.GITHUB_REF_NAME
-if (refName && refName.startsWith('pkg-v')) {
-  const tagVersion = refName.slice('pkg-v'.length)
-  if (tagVersion !== version) {
-    console.error(`tag version mismatch: GITHUB_REF_NAME=${refName} (expected pkg-v${version})`)
-    process.exit(1)
-  }
-}
-
+const ref = process.env.GITHUB_REF_NAME ?? ''
+const versions = Object.fromEntries(metas.map((m) => [m.dirName, m.version]))
+const plan = releasePlan(ref, versions)
+const names: readonly string[] = plan.packages
+const selected = metas.filter((m) => names.includes(m.dirName))
 if (process.argv.includes('--check')) {
-  console.log(`publish check ok: v${version} (${PACKAGE_ORDER.join(' -> ')})`)
+  console.log(`publish check ok: ${plan.genuiTag}, ${plan.chatTag}. Selected: ${names.join(' -> ')}`)
   process.exit(0)
 }
+if (ref !== plan.chatTag && ref !== plan.genuiTag) throw new Error('A matching release tag is required')
 
-for (const meta of metas) {
+if (ref === plan.chatTag) {
+  // Fail before publishing any chat package if the new dependency is missing.
+  for (const name of GENUI_PACKAGES) {
+    const id = `@yitom/${name}@${versions[name]}`
+    const check = spawnSync('npm', ['view', id, 'version'], { stdio: 'ignore', shell: process.platform === 'win32' })
+    if (check.status !== 0) throw new Error(`Cannot resolve ${id}. Check the registry and ${plan.genuiTag} first.`)
+  }
+}
+
+for (const meta of selected) {
   const id = `${meta.name}@${meta.version}`
   const check = spawnSync('npm', ['view', id, 'version'], { stdio: 'ignore', shell: process.platform === 'win32' })
   if (check.status === 0) {

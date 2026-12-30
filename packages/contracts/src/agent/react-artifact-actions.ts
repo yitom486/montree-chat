@@ -1,4 +1,4 @@
-import { FORBIDDEN_GEN_UI_KEYS, isPlainGenUiObject, sanitizeGenUiRecord } from './gen-ui.js'
+import { FORBIDDEN_GEN_UI_KEYS, isPlainGenUiObject, sanitizeGenUiRecord } from '@yitom/genui-core'
 
 /** iframe 桥接载荷上限（严格控制在 2KiB 消息体预算内，不携带 IPC 方法或执行代码）。 */
 export const REACT_ARTIFACT_REQUEST_MAX_BYTES = 1536

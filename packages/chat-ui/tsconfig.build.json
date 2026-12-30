@@ -14,6 +14,12 @@
   ],
   "references": [
     {
+      "path": "../genui-core/tsconfig.build.json"
+    },
+    {
+      "path": "../genui-react/tsconfig.build.json"
+    },
+    {
       "path": "../contracts/tsconfig.build.json"
     },
     {

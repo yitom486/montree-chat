@@ -2,7 +2,7 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it } from 'vitest'
-import type { PresentGenUi } from '@yitom/contracts'
+import type { PresentGenUi } from '@yitom/genui-core'
 import { GenUiCard } from './gen-ui-card.js'
 import { sanitizeInlineSvg } from './gen-ui-svg-sanitize.js'
 

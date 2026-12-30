@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseGenUiStream, toInlinePresentGenUi } from '../index.js'
+import { parseGenUiStream, toInlinePresentGenUi } from './index.js'
 
 describe('parseGenUiStream', () => {
   it('parses JSONL incrementally line by line and holds back unfinished trailing line', () => {

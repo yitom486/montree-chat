@@ -1,6 +1,6 @@
 import { Fragment, type ReactNode } from 'react'
 import { cn } from '../primitives/cn.js'
-import { resolveGenUiValue } from './gen-ui-expr.js'
+import { resolveGenUiValue } from '@yitom/genui-core/expression'
 
 export function str(v: unknown, fallback = ''): string {
   if (typeof v === 'string') return v
