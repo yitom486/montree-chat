@@ -1,8 +1,8 @@
 # montree-chat — 协作与发版约定
 
-独立的 GenUI SDK（`genui-core`、`genui-react`，两包锁步）与五包锁步发布的通用 ACP 聊天 SDK（`contracts`、`chat-core`、`chat-ui`、`chat-session`、`chat`）。对外只依赖 `react`/`react-dom` peer（`^19.2.0`；OpenUI 入口另需可选 peer `@openuidev/react-lang`），组件不读宿主 store、不碰 IPC/Electron。
+五包锁步发布的通用 ACP 聊天 SDK（`contracts`、`chat-core`、`chat-ui`、`chat-session`、`chat`）。对外只依赖 `react`/`react-dom` peer（`^19.2.0`；OpenUI 入口另需可选 peer `@openuidev/react-lang`），组件不读宿主 store、不碰 IPC/Electron。
 
-> 注：原 `annotations` 与 `reader-core` 已于 `0.2.0` 迁回 `montree` 主仓，本仓仅保留通用聊天能力、GenUI、MCP Apps 与可选 OpenUI 渲染基础设施。
+> 注：原 `annotations` 与 `reader-core` 已于 `0.2.0` 迁回 `montree` 主仓，本仓仅保留通用聊天能力、GenUI 聊天适配器、MCP Apps 与可选 OpenUI 渲染基础设施。
 
 ## 进行中规划（供 Agent 接手执行）
 
@@ -12,46 +12,18 @@
 
 ## 发版
 
-发版只走 GitHub Actions，不要在本机 `npm publish`。
+发版只走 GitHub Actions，不要在本机 `npm publish`。五个包各自授权 npm Trusted Publisher（`yitom486/montree-chat` 的 `publish.yml`，允许 `npm publish`，不指定 Environment）。发布任务通过 OIDC 认证，无需在仓库中保存 npm 写令牌。
 
-GenUI 不得依赖聊天包，可通过 `bun run build:genui` 和 `bun run test:genui` 单独验收。按组发版，GenUI 使用 `pkg-v<version>-genui` 标签，聊天使用 `pkg-v<version>` 标签。若引入新的 GenUI 版本，先发布 GenUI 并确认 npm 可用，再发布聊天包。
+GenUI 在 [yitom486/genui](https://github.com/yitom486/genui) 独立维护。这里的 contracts 和 chat-ui 从 npm 引用已发布版本，保留旧的聊天子路径。升级时更新依赖范围并提交 bun.lock。不得从相邻目录或 TypeScript 路径别名引入 GenUI 源码。
 
-1. **改版本号**：GenUI 组只同步两包版本。聊天组的五个包同步改成同一版本（`contracts`、`chat-core`、`chat-ui`、`chat-session`、`chat`），同步更新 `packages/chat/package.json`、各内部依赖范围与 `CHANGELOG.md`。
-2. **本地验绿**：
-   ```bash
-   bun install
-   bun run typecheck                  # tsc --noEmit
-   bun run lint:ext                   # 原生 ESM 相对导入后缀门禁
-   bun run test -- --maxWorkers=2     # vitest run（长文性能用例可用 CHAT_PERF_BUDGET_MS=6000）
-   bun run build                      # 全部包按拓扑序 tsc -b 构建
-   bun scripts/publish.ts --check     # 核对组内版本一致与拓扑序
-   ```
-3. **提交并推 master**，然后打标签推标签触发发布：
-   ```bash
-   git tag pkg-v0.3.0
-   git push origin master
-   git push origin pkg-v0.3.0
-   ```
-4. **监视到绿**：
-   ```bash
-   gh run list --workflow publish --limit 3
-   gh run watch <run-id>
-   ```
-   `publish.yml` 只监听 `pkg-v*` 标签，在 ubuntu 上依次执行 `bun install`、`typecheck`、`lint:ext`、`test`、`build`，再运行 `bun scripts/publish.ts`：校验组内版本一致与 tag 版本匹配后，按依赖拓扑序逐包比对 `npm view <name>@<version>`，已发布的跳过，因此**重跑标签幂等**，不会重复发同一版本。
-5. **发完核对**：`npm view @yitom/chat@<version> version` 与 `npm view @yitom/chat-ui@<version> version` 逐个确认；消费方升级前不要改动应用侧代码。
-
-失败时先看 `gh run view <run-id> --log-failed`。常见原因：`NPM_TOKEN` secret 过期、某包版本已存在但内容不同（需换版本号而不是覆盖）、五包版本不一致或与 `pkg-v*` 标签不匹配。
-
-标签推上去却没有新工作流时（`gh run list --workflow publish` 里看不到该标签），说明这次 push 事件没被接收：删标签重推即可，`publish.ts` 幂等，已发的包会跳过。
-
-```bash
-git push origin :refs/tags/pkg-v0.2.6
-git push origin pkg-v0.2.6
-```
+1. 五个聊天包同步改成同一版本，并更新内部依赖范围和 CHANGELOG.md。
+2. 运行 `bun install --frozen-lockfile`、`bun run typecheck`、`bun run lint:ext`、`CHAT_PERF_BUDGET_MS=6000 bun run test -- --maxWorkers=2`、`bun run build`、`bun scripts/publish.ts --check`。
+3. 合并后可从默认分支手动执行 publish.yml 并填入版本，或推送匹配的 `pkg-v<version>` 标签。发版前检查两个 GenUI 依赖在 npm 可用。无需重复运行旧的 GenUI 发布任务。
+4. 核对五个包在 npm 上的版本，消费方升级前不要改动应用侧代码。
 
 ## 版本与兼容
 
-- 两个组各自保持版本一致；`chat-ui` / `chat-session` / `chat` 的 peer 要求均为 `react`/`react-dom` `^19.2.0`；`chat-ui` 与 `chat` 另声明可选 peer `@openuidev/react-lang` `^1.2.1`。
+- 五个聊天包保持版本一致；`chat-ui` / `chat-session` / `chat` 的 peer 要求均为 `react`/`react-dom` `^19.2.0`；`chat-ui` 与 `chat` 另声明可选 peer `@openuidev/react-lang` `^1.2.1`。
 - 新增公开 prop 属于 minor 变更，删除或改签名必须 major，并在包 README 的接口表同步。
 - 组件不引入宿主依赖：业务副作用、认证、模型请求一律经回调回宿主。
 

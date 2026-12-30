@@ -2,20 +2,30 @@ name: publish
 on:
   push:
     tags: ['pkg-v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Exact Chat SDK version, for example 0.6.0'
+        type: string
+        required: true
+concurrency: chat-npm-release
 jobs:
   publish:
+    if: github.repository == 'yitom486/montree-chat' && (github.event_name == 'push' || github.ref_name == github.event.repository.default_branch)
     runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: oven-sh/setup-bun@v2
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           registry-url: https://registry.npmjs.org
-      - run: bun install
+      - run: bun install --frozen-lockfile
       - run: bun run typecheck
       - run: bun run lint:ext
       - run: bun run test -- --maxWorkers=2
@@ -25,4 +35,4 @@ jobs:
       - name: publish changed packages
         run: bun scripts/publish.ts
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          RELEASE_VERSION: ${{ inputs.version }}

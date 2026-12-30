@@ -9,10 +9,6 @@ export default defineConfig({
   },
   resolve: {
     alias: [
-      { find: /^@yitom\/genui-core\/(.+)$/, replacement: src('genui-core/src/$1') },
-      { find: /^@yitom\/genui-react\/(.+)$/, replacement: src('genui-react/src/$1') },
-      { find: '@yitom/genui-core', replacement: src('genui-core/src/index.ts') },
-      { find: '@yitom/genui-react', replacement: src('genui-react/src/index.ts') },
       { find: '@yitom/contracts/core', replacement: `${src('contracts/src/core')}` },
       { find: '@yitom/contracts/types', replacement: `${src('contracts/src/types')}` },
       { find: '@yitom/chat-ui/core', replacement: `${src('chat-ui/src/core.ts')}` },
