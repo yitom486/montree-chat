@@ -131,7 +131,7 @@ export function ExampleChat() {
 
 **`ChatSettingsMenu`**：每个分组是「当前值 + 选项数组 + onChange」，组件不认任何业务概念（审批策略、思考档都由宿主定义）。选项用单选行而不是嵌套下拉——弹层已是一层浮层，再套 Select 会有焦点与层级问题；2–5 个短选项点一下即可。选择后弹层不关闭，方便连续改多项。
 
-**`GenUiCard`**：内置 33 类组件目录（`DEFAULT_GEN_UI_CATALOG`，含安全白名单 `SvgVisual` 内联矢量图）、14 种零依赖 SVG 图表及零 `eval` / 零 `new Function` 表达式求值引擎（`gen-ui-expr.ts`），支持客户端 0ms 衍生指标、条件显隐、KaTeX 公式、安全矢量图与零依赖 SVG 图表联动；支持 `initialState` / `onStateChange` 外部状态持久化，以及通过 `onCallTool` 响应 `Button(action: "callTool")` 将工具返回值直接写回本地 `state`；可通过 `bare` / `zoomable` 控制嵌入形态与放大门户。只需 GenUI 时请从 `@yitom/chat-ui/gen-ui` 导入，避免拉入 Streamdown / Mermaid 分包。
+**`GenUiCard`**：内置 33 类组件目录（`DEFAULT_GEN_UI_CATALOG`，含安全白名单 `SvgVisual` 内联矢量图）、14 种零依赖 SVG 图表及零 `eval` / 零 `new Function` 表达式求值引擎（`@yitom/genui-core/expression`），支持客户端 0ms 衍生指标、条件显隐、KaTeX 公式、安全矢量图与零依赖 SVG 图表联动；支持 `initialState` / `onStateChange` 外部状态持久化，以及通过 `onCallTool` 响应 `Button(action: "callTool")` 将工具返回值直接写回本地 `state`；可通过 `bare` / `zoomable` 控制嵌入形态与放大门户。现有聊天项目继续从 `@yitom/chat-ui/gen-ui` 导入。无聊天上下文的项目可直接使用 `@yitom/genui-react`。
 
 **外链与 Markdown 扩展**：`ChatMessageList` 与 `ChatMarkdown` 都接受 `onLinkClick(href)`。返回 `true`（或任意非 `false`）表示宿主已处理，组件会 `preventDefault`；返回 `false` 保留默认行为。桌面宿主（Tauri / Electron）必须接管，否则点链接会在 webview 里就地导航。列表内部经 `ChatUiProvider` 下传 `onLinkClick`、`urlTransform`、`transformMarkdownChildren`、`markdownComponents`、`markdownControls`、`renderMarkdown` 与 `renderMermaid`，气泡与卡片里的 Markdown 一并生效。
 
@@ -256,9 +256,9 @@ export function ChatPanelShell({ connected, messages, threadId, draft, setDraft,
 ### 4. 声明式 GenUI（`gen-ui/`，对应 `@yitom/chat-ui/gen-ui`）
 
 - `gen-ui/gen-ui-card.tsx` / `gen-ui-card.lazy.tsx`：`GenUiCard`、`GenUiCardLazy`、`buildGenUiSubmitPayload`。
-- `gen-ui/gen-ui-expr.ts`：零 `eval` / 零 `new Function` 端侧表达式求值引擎。
-- `gen-ui/gen-ui-chart.tsx`：零外部图表库依赖的 SVG 图表组件 `GenUiChart`。
-- `gen-ui/gen-ui-catalog.tsx` + `gen-ui-helpers.tsx` / `gen-ui-layout-components.tsx` / `gen-ui-display-components.tsx` / `gen-ui-input-components.tsx` / `gen-ui-rich-components.tsx` / `gen-ui-chart.tsx` / `gen-ui-chart-extra.tsx` / `gen-ui-svg-sanitize.ts` / `gen-ui-svg-visual.tsx`：`DEFAULT_GEN_UI_CATALOG`（33 类内置组件含安全 `SvgVisual` 与 14 种主流 SVG 图表按领域分组拆文件维护）。
+- `@yitom/genui-core` 提供协议、表达式、流式解析、共享状态与 Patch。
+- `@yitom/genui-react` 维护 33 类内置组件、14 种 SVG 图表及 React 渲染。可独立使用 `GenUI` 接收 JSONL 或 `GenUiCard` 接收已解析的数据。
+- 本包对接聊天上下文、线程、模型追问与宿主工具。原有子路径、回调格式与 Tailwind 扫描目录保持兼容。
 
 ### 5. 隔离 Artifact 与图解（`artifacts/`，对应 `@yitom/chat-ui/artifacts`）
 

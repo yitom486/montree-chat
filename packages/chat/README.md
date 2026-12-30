@@ -26,7 +26,7 @@ bun add @openuidev/react-lang@^1.2.1 zod@^4.0.0
 - `@yitom/chat/chat-ui`：完整聊天渲染 UI 组件库与 headless hooks（React 19 + Tailwind 4）。
 - `@yitom/chat/chat-ui/core`：轻量化聊天核心壳与 headless hooks（不含重交互卡、Artifact 与 Markdown 静态依赖）。
 - `@yitom/chat/markdown`：聊天专用 Markdown 渲染器（`ChatMarkdown`、`ChatMarkdownLazy`、`parseMarkdownIntoStableBlocks`）。
-- `@yitom/chat/gen-ui`：轻量声明式 GenUI 入口（仅导出 `GenUiCard` 与 `DEFAULT_GEN_UI_CATALOG`，不拉入 Streamdown / Mermaid）。
+- `@yitom/chat/gen-ui`：聊天版 GenUI 入口，保留 `GenUiCard`、`InlineGenUiCard` 与聊天回调。独立渲染可直接安装 `@yitom/genui-react`。
 - `@yitom/chat/artifacts`：隔离 iframe 沙箱底座、HTML / React Artifact 与图解卡片。
 - `@yitom/chat/mcp-app`：SEP-1865 MCP Apps 隔离宿主与 JSON-RPC 2.0 桥接卡片。
 - `@yitom/chat/open-ui`：可选 OpenUI Lang 渲染入口（`ChatOpenUICard`、`createOpenUIAssistantBody`），需安装可选 peer `@openuidev/react-lang`。

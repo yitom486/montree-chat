@@ -1,28 +1,30 @@
 # montree-chat — 协作与发版约定
 
-五包锁步发布的通用 ACP 聊天 SDK（`contracts`、`chat-core`、`chat-ui`、`chat-session`、`chat`）。对外只依赖 `react`/`react-dom` peer（`^19.2.0`；OpenUI 入口另需可选 peer `@openuidev/react-lang`），组件不读宿主 store、不碰 IPC/Electron。
+独立的 GenUI SDK（`genui-core`、`genui-react`，两包锁步）与五包锁步发布的通用 ACP 聊天 SDK（`contracts`、`chat-core`、`chat-ui`、`chat-session`、`chat`）。对外只依赖 `react`/`react-dom` peer（`^19.2.0`；OpenUI 入口另需可选 peer `@openuidev/react-lang`），组件不读宿主 store、不碰 IPC/Electron。
 
 > 注：原 `annotations` 与 `reader-core` 已于 `0.2.0` 迁回 `montree` 主仓，本仓仅保留通用聊天能力、GenUI、MCP Apps 与可选 OpenUI 渲染基础设施。
 
 ## 进行中规划（供 Agent 接手执行）
 
 - **Generative UI v2 优化方案（SDK 侧 SSOT，Phases 1–3 已随 `0.4.0` 落地）**：[`docs/gen-ui-v2-plan.md`](./docs/gen-ui-v2-plan.md)  
-  核心思路：坚守 2+1 正交体系（不新造第 3 套围栏、不盲目膨胀组件目录），将 GenUI 从“后台表单卡片”演进为“文章级编辑排版 + 零摩擦内联交互”——Phases 1–3（匿名容器 Bug 修复、去 `Stepper`/`Accordion`/`SvgVisual` 双边框、`Checklist` 内建进度、`Card` 眉标/标签/点击展开 `detail`、单源 `state` 速查与黄金范例、安全内联 `SvgVisual` 32→33、`ReactArtifact` `minimal`/`bare` 轻壳与 `ArtifactFrame` 64px 矮高度+首帧 `html[data-chrome]`）均已在 `0.4.0` 发布；宿主侧 Phase 4 见 `montree/docs/internal/gen-ui-v2-host-plan.md`。`Flow`/`ConceptGrid`/`DivergingBar` 与 `sharedScope` 保留为二期按需候选。
+  核心思路：坚守 2+1 正交体系（不新造第 3 套围栏、不盲目膨胀组件目录），将 GenUI 从“后台表单卡片”演进为“文章级编辑排版 + 零摩擦内联交互”——Phases 1–3（匿名容器 Bug 修复、去 `Stepper`/`Accordion`/`SvgVisual` 双边框、`Checklist` 内建进度、`Card` 眉标/标签/点击展开 `detail`、单源 `state` 速查与黄金范例、安全内联 `SvgVisual` 32→33、`ReactArtifact` `minimal`/`bare` 轻壳与 `ArtifactFrame` 64px 矮高度+首帧 `html[data-chrome]`）均已在 `0.4.0` 发布；宿主侧 Phase 4 见 `montree/docs/internal/gen-ui-v2-host-plan.md`。`Flow`/`ConceptGrid`/`DivergingBar` 保留为二期按需候选。共享状态由 GenUI 提供。
 - **v1 历史基线**：[`docs/gen-ui-evolution-plan.md`](./docs/gen-ui-evolution-plan.md)（`0.3.0` 落地，当前发布版本 `0.4.3`）。
 
 ## 发版
 
 发版只走 GitHub Actions，不要在本机 `npm publish`。
 
-1. **改版本号**：`packages/*/package.json` 五个包同步改成同一版本（`contracts`、`chat-core`、`chat-ui`、`chat-session`、`chat`），同步更新 `packages/chat/package.json`、各内部依赖范围与 `CHANGELOG.md`。
+GenUI 不得依赖聊天包，可通过 `bun run build:genui` 和 `bun run test:genui` 单独验收。按组发版，GenUI 使用 `pkg-v<version>-genui` 标签，聊天使用 `pkg-v<version>` 标签。若引入新的 GenUI 版本，先发布 GenUI 并确认 npm 可用，再发布聊天包。
+
+1. **改版本号**：GenUI 组只同步两包版本。聊天组的五个包同步改成同一版本（`contracts`、`chat-core`、`chat-ui`、`chat-session`、`chat`），同步更新 `packages/chat/package.json`、各内部依赖范围与 `CHANGELOG.md`。
 2. **本地验绿**：
    ```bash
    bun install
    bun run typecheck                  # tsc --noEmit
    bun run lint:ext                   # 原生 ESM 相对导入后缀门禁
-   bun run test -- --maxWorkers=2     # vitest run（77 文件 / 623 用例；长文性能用例可用 CHAT_PERF_BUDGET_MS=6000）
-   bun run build                      # 五包按拓扑序 tsc -b 构建
-   bun scripts/publish.ts --check     # 核对五包版本一致与拓扑序
+   bun run test -- --maxWorkers=2     # vitest run（长文性能用例可用 CHAT_PERF_BUDGET_MS=6000）
+   bun run build                      # 全部包按拓扑序 tsc -b 构建
+   bun scripts/publish.ts --check     # 核对组内版本一致与拓扑序
    ```
 3. **提交并推 master**，然后打标签推标签触发发布：
    ```bash
@@ -35,7 +37,7 @@
    gh run list --workflow publish --limit 3
    gh run watch <run-id>
    ```
-   `publish.yml` 只监听 `pkg-v*` 标签，在 ubuntu 上依次执行 `bun install`、`typecheck`、`lint:ext`、`test`、`build`，再运行 `bun scripts/publish.ts`：校验五包版本一致与 tag 版本匹配后，按依赖拓扑序逐包比对 `npm view <name>@<version>`，已发布的跳过，因此**重跑标签幂等**，不会重复发同一版本。
+   `publish.yml` 只监听 `pkg-v*` 标签，在 ubuntu 上依次执行 `bun install`、`typecheck`、`lint:ext`、`test`、`build`，再运行 `bun scripts/publish.ts`：校验组内版本一致与 tag 版本匹配后，按依赖拓扑序逐包比对 `npm view <name>@<version>`，已发布的跳过，因此**重跑标签幂等**，不会重复发同一版本。
 5. **发完核对**：`npm view @yitom/chat@<version> version` 与 `npm view @yitom/chat-ui@<version> version` 逐个确认；消费方升级前不要改动应用侧代码。
 
 失败时先看 `gh run view <run-id> --log-failed`。常见原因：`NPM_TOKEN` secret 过期、某包版本已存在但内容不同（需换版本号而不是覆盖）、五包版本不一致或与 `pkg-v*` 标签不匹配。
@@ -49,7 +51,7 @@ git push origin pkg-v0.2.6
 
 ## 版本与兼容
 
-- 五包版本号必须一致；`chat-ui` / `chat-session` / `chat` 的 peer 要求均为 `react`/`react-dom` `^19.2.0`；`chat-ui` 与 `chat` 另声明可选 peer `@openuidev/react-lang` `^1.2.1`。
+- 两个组各自保持版本一致；`chat-ui` / `chat-session` / `chat` 的 peer 要求均为 `react`/`react-dom` `^19.2.0`；`chat-ui` 与 `chat` 另声明可选 peer `@openuidev/react-lang` `^1.2.1`。
 - 新增公开 prop 属于 minor 变更，删除或改签名必须 major，并在包 README 的接口表同步。
 - 组件不引入宿主依赖：业务副作用、认证、模型请求一律经回调回宿主。
 
