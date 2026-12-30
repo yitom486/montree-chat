@@ -91,6 +91,25 @@ describe('OpenUI in Montree Chat', () => {
     await act(async () => button.click())
   }
 
+  it('only connects authorized tools to completed programs, including the assistant body adapter', async () => {
+    const lookup = vi.fn(async () => ({ text: '来自宿主' }))
+    const source = [
+      'root = Panel("证据", [line])',
+      'line = Evidence(data.text)',
+      'data = Query("lookup", {episode: 3}, {text: "等待查询"})',
+    ].join('\n')
+    await render(<ChatOpenUICard library={library} program={source} />)
+    expect(container.textContent).toContain('等待查询')
+    const body = createOpenUIAssistantBody({ library, toolProvider: { lookup } })
+    const message = reply(fence(source))
+    const ctx = { theme: 'light' as const, defaultBody: null }
+    await render(body(message, { ...ctx, streaming: true }))
+    expect(lookup).not.toHaveBeenCalled()
+    await render(body(message, { ...ctx, streaming: false }))
+    expect(lookup).toHaveBeenCalledExactlyOnceWith({ episode: 3 })
+    expect(container.textContent).toContain('来自宿主')
+  })
+
   it('renders a streamed panel with disabled actions and enables them on completion', async () => {
     const onAction = vi.fn()
     await render(<ChatOpenUICard library={library} program={'root = Panel("台词证据", [jump])\n'} streaming onAction={onAction} />)
