@@ -51,3 +51,19 @@ it('sends the same shared selection to the tool, header and view', async () => {
     act(() => root.unmount())
   }
 })
+
+it('propagates a server patch to siblings without replaying it on a re-render', () => {
+  const { host, render, root } = mountPair()
+  try {
+    render(5)
+    expect(host.textContent).toContain('控制端第5集')
+    expect(host.textContent).toContain('查询端第5集')
+    act(() => host.querySelector<HTMLButtonElement>('[data-testid="gen-ui-button"]')!.click())
+    render(5)
+    expect(host.textContent).toContain('查询端第3集')
+    render(7)
+    expect(host.textContent).toContain('控制端第7集')
+  } finally {
+    act(() => root.unmount())
+  }
+})
