@@ -535,7 +535,7 @@ export function GenUiCard({
             args,
             buttonId: req.buttonId,
             ...(req.resultKey ? { resultKey: req.resultKey } : {}),
-            state,
+            state: effectiveState,
             result,
             threadId,
           }),
@@ -574,7 +574,7 @@ export function GenUiCard({
         setCallingToolButtonId(null)
       }
     },
-    [resolvedOnAction, resolvedOnCallTool, onSubmit, patchState, prompting, resolvedState, result, state, streaming, submit, threadId],
+    [resolvedOnAction, resolvedOnCallTool, onSubmit, patchState, prompting, resolvedState, result, effectiveState, streaming, submit, threadId],
   )
 
   const runtime = useMemo<GenUiRuntimeContext>(
@@ -701,7 +701,7 @@ export function GenUiCard({
             : '',
         )}
       >
-        {renderHeaderActions ? renderHeaderActions({ result, state, resolvedState }) : null}
+        {renderHeaderActions ? renderHeaderActions({ result, state: effectiveState, resolvedState }) : null}
         {onOpenInPane ? (
           <Button
             type="button"
