@@ -121,7 +121,7 @@ export function ExampleChat() {
 | `ReactArtifactCard` | 隔离 React 产物卡（支持 `card` / `minimal` / `bare` 三档外壳、`initialHeight` 紧凑自适应高度与双向沙箱桥接） | `result` / `chrome` / `colorScheme` / `onCompile` / `onExport` / `onBuildError` / `onSubmit` / `onHostAction` / `onCallTool` / `onUpdateModelContext` / `onOpenLink` |
 | `ChatPlanCard` | 内置任务计划卡（步骤进度、前置依赖、挂起审批、关联工具/产物、单步重试/执行/跳过） | `entries` / `title` / `messages` / `compact` / `defaultOpen` / `onStepAction` / `onSelectTool` / `onSelectArtifact` |
 | `McpAppCard` | SEP-1865 MCP Apps 隔离宿主卡（JSON-RPC 2.0 桥接 + CSP） | `result` / `colorScheme` / `onReadResource` / `onCallTool` / `onOpenLink` / `onSubmit` / `onUpdateModelContext` |
-| `ChatOpenUICard` | 可选 OpenUI Lang 渲染卡（子路径 `@yitom/chat-ui/open-ui`） | `library` / `program` / `streaming` / `fallback` / `initialState` / `onStateUpdate` / `onAction` |
+| `ChatOpenUICard` | 可选 OpenUI Lang 渲染卡（子路径 `@yitom/chat-ui/open-ui`） | `library` / `program` / `streaming` / `fallback` / `initialState` / `onStateUpdate` / `onAction` / `toolProvider` |
 
 **`ChatComposer`**：`running` 只切换停止按钮与占位文案，**不阻止发送**（生成中默认按 `enterBehaviorWhileRunning="steer"` 走 `onSteer`，或切 `'submit'` 走 `onSubmit`）；需要硬拦截时传 `disabled`。`onSubmit` 返回 `false` 会保留草稿。`toolbarStart` 放模型/参数选择器，`renderActions` 放额外动作（如「加入下一轮队列」），发送与停止按钮由组件自己渲染。
 
@@ -169,7 +169,7 @@ const openUIInstructions = library.prompt({
 
 渲染入口也识别 `openui` 围栏。流式回复可在围栏闭合前显示组件，回答完成后才启用交互。普通回复和包含其它正文的 Markdown 交给现有正文渲染器。
 
-已经持有 OpenUI Lang 的宿主可直接使用 `ChatOpenUICard`，并通过 `initialState` 与 `onStateUpdate` 自行保存表单状态。卡片内的 `@Set` 可更新本地界面，追问和自定义动作交给宿主处理。通用渲染入口接受组件库和动作回调，工具与网络调用由宿主自己的会话层负责。
+已经持有 OpenUI Lang 的宿主可直接使用 `ChatOpenUICard`，并通过 `initialState` 与 `onStateUpdate` 自行保存表单状态。卡片内的 `@Set` 可更新本地界面，追问和自定义动作交给宿主处理。`ChatOpenUICard` 和 `createOpenUIAssistantBody` 可选传入 `toolProvider`。流式期间禁用，完成后由宿主显式授权的工具处理查询与操作。Query 在挂载时可能自动执行（含历史回放），请仅开放可安全重放的查询，写操作必须由宿主鉴权和确认。
 
 组合起来就是一个完整面板：
 

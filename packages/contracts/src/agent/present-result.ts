@@ -456,7 +456,7 @@ export function buildGenUiPresentResult(
           state: args.state,
           ...(args.computed !== undefined ? { computed: args.computed } : {}),
         }
-  const normalized = normalizeGenUiSpec(specSource)
+  const normalized = normalizeGenUiSpec({ sharedScope: args.sharedScope, ...specSource })
   if (!normalized.ok) return normalized
 
   const canonical = JSON.stringify({

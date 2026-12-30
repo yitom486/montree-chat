@@ -333,6 +333,10 @@ export function GenUiCard({
   const mergedInitialStateRef = useRef(mergedInitialState)
   mergedInitialStateRef.current = mergedInitialState
   const [state, setState] = useState<GenUiState>(mergedInitialState)
+  const messageScope = useMessageGenUiScope()
+  const sharedScopeName = result.spec.sharedScope?.trim() || undefined
+  const activeScope = sharedScopeName && messageScope ? messageScope : null
+
   const prevResultIdRef = useRef(result.id)
   const prevBaseInitialStateRef = useRef(baseInitialState)
   useEffect(() => {
@@ -345,25 +349,25 @@ export function GenUiCard({
     const prevBase = prevBaseInitialStateRef.current
     const updatedKeys: Array<[string, unknown]> = []
     for (const [k, v] of Object.entries(baseInitialState)) {
-      if (!Object.is(prevBase[k], v)) {
-        // 仅在流式水合期优先保留持久化恢复值；非流式期视为 patch_ui 下发的新值，直接覆盖生效
-        const ext = streaming ? resolvedExternalInitialStateRef.current?.[k] : undefined
-        updatedKeys.push([k, ext !== undefined ? ext : v])
-      }
+      // JSON normalization clones arrays and records. An unchanged default must
+      // not undo a user selection when another element receives a patch.
+      if (Object.is(prevBase[k], v)) continue
+      if (v && typeof v === 'object' && JSON.stringify(prevBase[k]) === JSON.stringify(v)) continue
+      // 仅在流式水合期优先保留持久化恢复值；非流式期视为 patch_ui 下发的新值，直接覆盖生效
+      const ext = streaming ? resolvedExternalInitialStateRef.current?.[k] : undefined
+      updatedKeys.push([k, ext !== undefined ? ext : v])
     }
     prevBaseInitialStateRef.current = baseInitialState
     if (updatedKeys.length > 0) {
-      setState((prev) => {
-        const next = { ...prev }
-        for (const [k, v] of updatedKeys) next[k] = v
-        return next
-      })
+      const patch = Object.fromEntries(updatedKeys)
+      setState((prev) => ({ ...prev, ...patch }))
+      if (activeScope && sharedScopeName) {
+        // Hydration only fills gaps. A subsequent model change wins for its keys.
+        if (streaming) activeScope.seedDefaults(sharedScopeName, patch)
+        else activeScope.patchScope(sharedScopeName, patch)
+      }
     }
-  }, [result.id, baseInitialState, streaming])
-
-  const messageScope = useMessageGenUiScope()
-  const sharedScopeName = result.spec.sharedScope?.trim() || undefined
-  const activeScope = sharedScopeName && messageScope ? messageScope : null
+  }, [result.id, baseInitialState, streaming, activeScope, sharedScopeName])
 
   const subscribeSharedScope = useCallback(
     (onStoreChange: () => void) =>
@@ -535,7 +539,7 @@ export function GenUiCard({
             args,
             buttonId: req.buttonId,
             ...(req.resultKey ? { resultKey: req.resultKey } : {}),
-            state,
+            state: effectiveState,
             result,
             threadId,
           }),
@@ -574,7 +578,7 @@ export function GenUiCard({
         setCallingToolButtonId(null)
       }
     },
-    [resolvedOnAction, resolvedOnCallTool, onSubmit, patchState, prompting, resolvedState, result, state, streaming, submit, threadId],
+    [resolvedOnAction, resolvedOnCallTool, onSubmit, patchState, prompting, resolvedState, result, effectiveState, streaming, submit, threadId],
   )
 
   const runtime = useMemo<GenUiRuntimeContext>(
@@ -701,7 +705,7 @@ export function GenUiCard({
             : '',
         )}
       >
-        {renderHeaderActions ? renderHeaderActions({ result, state, resolvedState }) : null}
+        {renderHeaderActions ? renderHeaderActions({ result, state: effectiveState, resolvedState }) : null}
         {onOpenInPane ? (
           <Button
             type="button"

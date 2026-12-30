@@ -1,6 +1,6 @@
 import { Renderer, type Library, type LibraryActionEvent, type ParseResult } from '@openuidev/react-lang'
 import type { ChatMessage } from '@yitom/chat-core'
-import { useState, type ReactNode } from 'react'
+import { useState, type ComponentProps, type ReactNode } from 'react'
 import type { ChatMessageListProps } from './chat/chat-message-list.js'
 import { cn } from './primitives/cn.js'
 
@@ -10,6 +10,8 @@ export interface ChatOpenUICardProps<L extends Library> {
   streaming?: boolean
   className?: string
   fallback?: ReactNode
+  /** Opt in only with host-authorized tools. Query can run on mount, including history. */
+  toolProvider?: ComponentProps<typeof Renderer>['toolProvider']
   initialState?: Record<string, unknown>
   onStateUpdate?: (state: Record<string, unknown>) => void
   onAction?: (event: LibraryActionEvent<L>) => void
@@ -25,6 +27,7 @@ export function ChatOpenUICard<L extends Library>({
   initialState,
   onStateUpdate,
   onAction,
+  toolProvider,
 }: ChatOpenUICardProps<L>) {
   const [failed, setFailed] = useState<{ library: L; program: string }>()
   // The input is OpenUI Lang. Transport message envelopes belong to the host.
@@ -55,6 +58,7 @@ export function ChatOpenUICard<L extends Library>({
         library={library}
         response={program}
         isStreaming={streaming}
+        toolProvider={streaming ? undefined : toolProvider}
         initialState={initialState}
         onStateUpdate={onStateUpdate}
         onAction={streaming ? undefined : onAction}
@@ -83,7 +87,7 @@ function readProgram(text: string, streaming: boolean): string | undefined {
 }
 
 type OpenUIAssistantBodyOptions<L extends Library> = Pick<
-  ChatOpenUICardProps<L>, 'library' | 'className' | 'fallback'
+  ChatOpenUICardProps<L>, 'library' | 'className' | 'fallback' | 'toolProvider'
 > & {
   onAction?: (event: LibraryActionEvent<L>, message: ChatMessage) => void
 }
@@ -94,6 +98,7 @@ export function createOpenUIAssistantBody<L extends Library>({
   className,
   fallback,
   onAction,
+  toolProvider,
 }: OpenUIAssistantBodyOptions<L>): NonNullable<ChatMessageListProps['renderAssistantBody']> {
   return (message, { streaming }) => {
     if (message.role !== 'agent') return null
@@ -107,6 +112,7 @@ export function createOpenUIAssistantBody<L extends Library>({
         streaming={streaming}
         className={className}
         fallback={fallback}
+        toolProvider={toolProvider}
         onAction={onAction && ((event) => onAction(event, message))}
       />
     )
