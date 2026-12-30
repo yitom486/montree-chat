@@ -11,7 +11,7 @@ on:
 concurrency: chat-npm-release
 jobs:
   publish:
-    if: github.event_name == 'push' || github.ref_name == github.event.repository.default_branch
+    if: github.repository == 'yitom486/montree-chat' && (github.event_name == 'push' || github.ref_name == github.event.repository.default_branch)
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -36,4 +36,3 @@ jobs:
         run: bun scripts/publish.ts
         env:
           RELEASE_VERSION: ${{ inputs.version }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

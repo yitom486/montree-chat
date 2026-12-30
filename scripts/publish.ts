@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
-import { PACKAGE_ORDER, releaseTag } from './packages.js'
+import { PACKAGE_ORDER, published, releaseTag } from './packages.js'
 
 interface PackageMeta {
   dirName: string
@@ -19,7 +19,7 @@ const metas: PackageMeta[] = PACKAGE_ORDER.map((dirName) => {
     name?: unknown
     version?: unknown
   }
-  if (typeof pkg.name !== 'string' || !pkg.name || typeof pkg.version !== 'string' || !pkg.version) {
+  if (pkg.name !== '@yitom/' + dirName || typeof pkg.version !== 'string' || !pkg.version) {
     console.error(`invalid package.json in packages/${dirName}`)
     process.exit(1)
   }
@@ -37,23 +37,22 @@ if (process.argv.includes('--check')) {
   console.log('publish check ok:', tag, PACKAGE_ORDER.join(' -> '))
   process.exit(0)
 }
-if (requested !== tag) throw new Error('A matching Chat SDK release is required')
+if (requested !== tag || process.env.GITHUB_REPOSITORY !== 'yitom486/montree-chat') {
+  throw new Error('A matching Chat SDK release in yitom486/montree-chat is required')
+}
 
 // Check both installed versions against npm before publishing any of the five packages.
 const requireUi = createRequire(join(root, 'packages/chat-ui/package.json'))
 for (const name of ['@yitom/genui-core', '@yitom/genui-react']) {
   const { version } = requireUi(name + '/package.json')
-  const check = spawnSync('npm', ['view', name + '@' + version, 'version', '--registry=https://registry.npmjs.org/'],
-    { encoding: 'utf8', shell: process.platform === 'win32' })
-  if (check.status !== 0 || check.stdout.trim() !== version) {
+  if (!(await published(name, version, 'genui'))) {
     throw new Error('GenUI dependency unavailable on npm: ' + name + '@' + version)
   }
 }
 
 for (const meta of metas) {
   const id = `${meta.name}@${meta.version}`
-  const check = spawnSync('npm', ['view', id, 'version'], { stdio: 'ignore', shell: process.platform === 'win32' })
-  if (check.status === 0) {
+  if (await published(meta.name, meta.version, 'montree-chat')) {
     console.log(`skip ${id} (already published)`)
     continue
   }
@@ -65,5 +64,10 @@ for (const meta of metas) {
     env: { ...process.env },
   })
   if (pub.status !== 0) process.exit(pub.status ?? 1)
+  const deadline = Date.now() + 10 * 60_000
+  while (!(await published(meta.name, meta.version, 'montree-chat'))) {
+    if (Date.now() >= deadline) throw new Error('Package not yet visible on npm: ' + id)
+    await new Promise(resolve => setTimeout(resolve, 10_000))
+  }
 }
 console.log('publish ok')

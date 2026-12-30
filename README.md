@@ -50,4 +50,4 @@ bun run build       # 按依赖拓扑逐包 emit 到 dist
 bun scripts/publish.ts --check
 ```
 
-在默认分支手动运行 GitHub Actions 的 `publish.yml` 并输入版本，或推送版本标签（例如 `pkg-v0.6.0`）。工作流先校验依赖和版本，然后发布五个聊天包。支持 npm Trusted Publishing 或本仓库的 `NPM_TOKEN`。
+在默认分支手动运行 GitHub Actions 的 `publish.yml` 并输入版本，或推送版本标签（例如 `pkg-v0.6.0`）。工作流先校验依赖和版本，然后通过 OIDC 依次发布五个聊天包。每个包在 npm Trusted Publishing 中单独授权 `yitom486/montree-chat` 的 `publish.yml`，允许 `npm publish`，Environment 留空。

@@ -12,7 +12,7 @@
 
 ## 发版
 
-发版只走 GitHub Actions，不要在本机 `npm publish`。
+发版只走 GitHub Actions，不要在本机 `npm publish`。五个包各自授权 npm Trusted Publisher（`yitom486/montree-chat` 的 `publish.yml`，允许 `npm publish`，不指定 Environment）。发布任务通过 OIDC 认证，无需在仓库中保存 npm 写令牌。
 
 GenUI 在 [yitom486/genui](https://github.com/yitom486/genui) 独立维护。这里的 contracts 和 chat-ui 从 npm 引用已发布版本，保留旧的聊天子路径。升级时更新依赖范围并提交 bun.lock。不得从相邻目录或 TypeScript 路径别名引入 GenUI 源码。
 
