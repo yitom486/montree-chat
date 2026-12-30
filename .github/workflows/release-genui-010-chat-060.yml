@@ -46,6 +46,21 @@ jobs:
         with:
           node-version: 20
           registry-url: https://registry.npmjs.org
+      - name: Confirm the npm publisher for the scope
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${NODE_AUTH_TOKEN:-}" ]]; then
+            echo "::error::NPM_TOKEN is not configured for this job"
+            exit 1
+          fi
+          publisher=$(npm whoami --registry=https://registry.npmjs.org/)
+          if [[ "$publisher" != "yitom" ]]; then
+            echo "::error::Authenticated npm user differs from the owner of @yitom/chat"
+            exit 1
+          fi
+          echo "npm verified the publisher for @yitom/chat"
       - run: bun install
       - run: bun run typecheck
       - run: bun run lint:ext
