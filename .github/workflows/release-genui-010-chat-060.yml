@@ -1,0 +1,136 @@
+# One-off release from the tested master merge. This branch is not for merging.
+# GitHub's built-in token does not start push workflows when creating tags.
+name: Release GenUI 0.1.0 and Chat 0.6.0
+on:
+  push:
+    branches: ['release/genui-0.1.0-chat-0.6.0']
+permissions: {}
+concurrency: montree-chat-genui-010-chat-060
+jobs:
+  tag-genui:
+    if: github.repository == 'yitom486/montree-chat' && github.ref == 'refs/heads/release/genui-0.1.0-chat-0.6.0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: write
+    steps:
+      - name: Tag the reviewed merge without replacing any existing tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="repos/yitom486/montree-chat/git"
+          sha="2c06ed4c8bf723a4b31656e74a7d9ed7b4c47e19"
+          tag="pkg-v0.1.0-genui"
+          if ! gh api "$repo/ref/tags/$tag" --silent 2>/dev/null; then
+            test "$(gh api "$repo/ref/heads/master" --jq .object.sha)" = "$sha"
+            gh api --method POST "$repo/refs" -f ref="refs/tags/$tag" -f sha="$sha" --silent
+          fi
+          test "$(gh api "$repo/ref/tags/$tag" --jq .object.sha)" = "$sha"
+  publish-genui:
+    needs: tag-genui
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/pkg-v0.1.0-genui
+          persist-credentials: false
+      - name: Verify the released commit
+        run: test "$(git rev-parse HEAD)" = "2c06ed4c8bf723a4b31656e74a7d9ed7b4c47e19"
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          registry-url: https://registry.npmjs.org
+      - run: bun install
+      - run: bun run typecheck
+      - run: bun run lint:ext
+      - run: bun run test -- --maxWorkers=2
+        env:
+          CHAT_PERF_BUDGET_MS: '6000'
+      - run: bun run build
+      - name: publish changed packages
+        run: GITHUB_REF_NAME=pkg-v0.1.0-genui bun scripts/publish.ts
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Verify every package in the public registry
+        run: |
+          set -euo pipefail
+          for pkg in genui-core genui-react; do
+            version=''
+            for attempt in {1..10}; do
+              version=$(npm view "@yitom/$pkg@0.1.0" version --prefer-online --fetch-retries=0 --fetch-timeout=8000 || true)
+              if [[ "$version" == "0.1.0" ]]; then break; fi
+              sleep 6
+            done
+            test "$version" = "0.1.0"
+            echo "@yitom/$pkg@$version verified"
+          done
+  tag-chat:
+    needs: publish-genui
+    if: github.repository == 'yitom486/montree-chat' && github.ref == 'refs/heads/release/genui-0.1.0-chat-0.6.0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: write
+    steps:
+      - name: Tag the reviewed merge without replacing any existing tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="repos/yitom486/montree-chat/git"
+          sha="2c06ed4c8bf723a4b31656e74a7d9ed7b4c47e19"
+          tag="pkg-v0.6.0"
+          if ! gh api "$repo/ref/tags/$tag" --silent 2>/dev/null; then
+            test "$(gh api "$repo/ref/heads/master" --jq .object.sha)" = "$sha"
+            gh api --method POST "$repo/refs" -f ref="refs/tags/$tag" -f sha="$sha" --silent
+          fi
+          test "$(gh api "$repo/ref/tags/$tag" --jq .object.sha)" = "$sha"
+  publish-chat:
+    needs: tag-chat
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/pkg-v0.6.0
+          persist-credentials: false
+      - name: Verify the released commit
+        run: test "$(git rev-parse HEAD)" = "2c06ed4c8bf723a4b31656e74a7d9ed7b4c47e19"
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          registry-url: https://registry.npmjs.org
+      - run: bun install
+      - run: bun run typecheck
+      - run: bun run lint:ext
+      - run: bun run test -- --maxWorkers=2
+        env:
+          CHAT_PERF_BUDGET_MS: '6000'
+      - run: bun run build
+      - name: publish changed packages
+        run: GITHUB_REF_NAME=pkg-v0.6.0 bun scripts/publish.ts
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Verify every package in the public registry
+        run: |
+          set -euo pipefail
+          for pkg in contracts chat-core chat-ui chat-session chat; do
+            version=''
+            for attempt in {1..10}; do
+              version=$(npm view "@yitom/$pkg@0.6.0" version --prefer-online --fetch-retries=0 --fetch-timeout=8000 || true)
+              if [[ "$version" == "0.6.0" ]]; then break; fi
+              sleep 6
+            done
+            test "$version" = "0.6.0"
+            echo "@yitom/$pkg@$version verified"
+          done
