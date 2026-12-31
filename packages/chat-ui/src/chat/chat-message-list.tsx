@@ -144,6 +144,7 @@ export interface ChatMessageListProps extends ChatMessageListBubbleContext, HTML
   renderMermaid?: (source: string) => ReactNode
   /** 可选：覆盖助手正文内联 ` ```gen-ui ` 流式片段渲染器 */
   renderInlineGenUi?: (props: InlineGenUiRenderProps) => ReactNode
+  genUiOptions?: ChatUiContextValue['genUiOptions']
   /** 声明式 UI 宿主扩展组件目录（透传给内联 `gen-ui` 卡片） */
   genUiCatalog?: ChatUiContextValue['genUiCatalog']
   /** 声明式 UI 卡片内 `action: "callTool"` 工具回调 */
@@ -219,6 +220,7 @@ export const ChatMessageList = memo(function ChatMessageList(
     renderMarkdown,
     renderMermaid,
     renderInlineGenUi,
+    genUiOptions,
     genUiCatalog,
     onGenUiCallTool,
     onGenUiAction,
@@ -286,6 +288,9 @@ export const ChatMessageList = memo(function ChatMessageList(
       ...(renderMarkdown !== undefined ? { renderMarkdown } : {}),
       ...(renderMermaid !== undefined ? { renderMermaid } : {}),
       ...(renderInlineGenUi !== undefined ? { renderInlineGenUi } : {}),
+      ...(genUiOptions !== undefined
+        ? { genUiOptions: { ...parentUiContext.genUiOptions, ...genUiOptions } }
+        : {}),
       ...(genUiCatalog !== undefined
         ? {
             genUiCatalog: parentUiContext.genUiCatalog
@@ -319,6 +324,7 @@ export const ChatMessageList = memo(function ChatMessageList(
       renderMarkdown,
       renderMermaid,
       renderInlineGenUi,
+      genUiOptions,
       genUiCatalog,
       onGenUiCallTool,
       onGenUiAction,
@@ -349,6 +355,8 @@ export const ChatMessageList = memo(function ChatMessageList(
   const streamingAnyRef = useRef(streamingAny)
   streamingAnyRef.current = streamingAny
   const prevScrollTopRef = useRef<number | null>(null)
+  const draggingScrollbarRef = useRef(false)
+  const submittedWhileReading = useRef(false)
   const programmaticScrollUntilRef = useRef(0)
   const onScrollSnapshotRef = useRef(onScrollSnapshot)
   onScrollSnapshotRef.current = onScrollSnapshot
@@ -366,7 +374,8 @@ export const ChatMessageList = memo(function ChatMessageList(
     const curTop = el.scrollTop
     prevScrollTopRef.current = curTop
     const distance = el.scrollHeight - curTop - el.clientHeight
-    const scrolledUp = prevTop !== null && curTop < prevTop - 1
+    // Layout shifts from cards and focus changes can also reduce scrollTop.
+    const scrolledUp = draggingScrollbarRef.current && prevTop !== null && curTop < prevTop - 1
     if (scrolledUp && distance > 2 && Date.now() >= programmaticScrollUntilRef.current) {
       userScrolledUpRef.current = true
       programmaticScrollUntilRef.current = 0
@@ -374,6 +383,7 @@ export const ChatMessageList = memo(function ChatMessageList(
     const near = distance <= (userScrolledUpRef.current ? 2 : 96)
     // 主动离底后，必须真正滚回底部才恢复跟随。
     if (near) {
+      submittedWhileReading.current = false
       userScrolledUpRef.current = false
       programmaticScrollUntilRef.current = 0
     }
@@ -439,19 +449,56 @@ export const ChatMessageList = memo(function ChatMessageList(
         programmaticScrollUntilRef.current = 0
       }
     }
+    let frame: number | undefined
+    const onDisclosure = (event: MouseEvent) => {
+      const control = event.target instanceof Element ? event.target.closest('summary, [aria-expanded]') : null
+      if (!control || !el.contains(control) || control.hasAttribute('aria-haspopup')) return
+      const opening = control.matches('summary')
+        ? !control.parentElement?.hasAttribute('open')
+        : control.getAttribute('aria-expanded') === 'false'
+      if (opening) mark(event)
+      if (frame !== undefined) cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(checkNearBottom)
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      const left = el.getBoundingClientRect().left + el.clientLeft
+      draggingScrollbarRef.current = event.target === el && (event.clientX < left || event.clientX >= left + el.clientWidth)
+      if (draggingScrollbarRef.current) programmaticScrollUntilRef.current = 0
+    }
+    const endDrag = () => { draggingScrollbarRef.current = false }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.target instanceof Element &&
+        event.target.closest('input, textarea, select, [contenteditable], [role=slider]')) return
+      if (['ArrowUp', 'PageUp', 'Home'].includes(event.key) || (event.key === ' ' && event.shiftKey)) mark(event)
+    }
+    el.addEventListener('pointerdown', onPointerDown, true)
+    window.addEventListener('pointerup', endDrag, true)
+    window.addEventListener('pointercancel', endDrag, true)
+    el.addEventListener('keydown', onKey)
+    el.addEventListener('click', onDisclosure, true)
     el.addEventListener('wheel', mark, { passive: true, capture: true })
     el.addEventListener('touchmove', mark, { passive: true })
     return () => {
+      if (frame !== undefined) cancelAnimationFrame(frame)
+      endDrag()
+      el.removeEventListener('pointerdown', onPointerDown, true)
+      window.removeEventListener('pointerup', endDrag, true)
+      window.removeEventListener('pointercancel', endDrag, true)
+      el.removeEventListener('keydown', onKey)
+      el.removeEventListener('click', onDisclosure, true)
       el.removeEventListener('wheel', mark, { capture: true })
       el.removeEventListener('touchmove', mark)
     }
-  }, [])
+  }, [checkNearBottom])
   useEffect(() => {
-    if (lastUserMsgId && lastUserMsgId !== prevUserMsgIdRef.current && userScrolledUpRef.current) {
-      // 用户正在看历史：不滚动，只把冻结窗口向后扩到最新，新提问可见而阅读位置不动。
-      const total = messagesLengthRef.current
-      setChatWindow((prev) => (prev.start === null ? prev : { ...prev, count: Math.max(prev.count, total - prev.start) }))
-    } else if (lastUserMsgId && lastUserMsgId !== prevUserMsgIdRef.current) {
+    const newTurn = lastUserMsgId && lastUserMsgId !== prevUserMsgIdRef.current
+    if (newTurn) submittedWhileReading.current = userScrolledUpRef.current
+    if (submittedWhileReading.current && userScrolledUpRef.current) {
+      // Keep late tools and replies in the window without moving the reader.
+      setChatWindow(prev => prev.start === null || prev.start + prev.count >= messages.length
+        ? prev
+        : { ...prev, count: messages.length - prev.start })
+    } else if (newTurn) {
       // 新提问属于用户主动开始的新回合，恢复最新窗口（用户正在看历史时不抢位置）。
       isNearBottomRef.current = true
       programmaticScrollUntilRef.current = Date.now() + 800
@@ -463,7 +510,7 @@ export const ChatMessageList = memo(function ChatMessageList(
       }
     }
     prevUserMsgIdRef.current = lastUserMsgId
-  }, [lastUserMsgId])
+  }, [lastUserMsgId, messages.length])
 
   useEffect(() => {
     if (prompting && isNearBottomRef.current && !userScrolledUpRef.current) {
@@ -502,6 +549,7 @@ export const ChatMessageList = memo(function ChatMessageList(
   }, [threadId])
 
   const handleScrollToBottom = useCallback(() => {
+    submittedWhileReading.current = false
     isNearBottomRef.current = true
     userScrolledUpRef.current = false
     programmaticScrollUntilRef.current = Date.now() + 800

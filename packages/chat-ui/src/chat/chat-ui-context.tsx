@@ -8,6 +8,17 @@ import type {
   GenerativeSubmitPayload,
 } from '@yitom/chat-core'
 import type { PresentGenUi, PresentGenUiPatchEnvelope } from '@yitom/contracts'
+import type { GenUiSourceProps, GenUiSourceDiagnostics } from '@yitom/genui-react'
+import type { GenUiStreamResult } from '@yitom/genui-core'
+
+/** 内联卡片策略。单卡传入的选项优先于消息列表和 Provider。 */
+export interface InlineGenUiOptions extends Pick<GenUiSourceProps, 'autoRepair' | 'onTruncation' | 'onArrayTruncation'> {
+  strictComputed?: boolean
+  /** 已提交的最终诊断，包含补丁失败、截断和修复记录。 */
+  onDiagnostics?: (snapshot: GenUiSourceDiagnostics & { threadId: string }) => void
+  /** React 提交后的原始解析结果，尚未应用 Patch 和展示修复。 */
+  onParseResult?: (result: GenUiStreamResult, meta: { cardId: string; threadId: string; closed: boolean }) => void
+}
 
 /** 聊天 Markdown 主题三态（`light | dark | sepia`）。 */
 export type ChatMarkdownTheme = 'light' | 'dark' | 'sepia'
@@ -124,6 +135,7 @@ export interface ChatUiContextValue {
    * 可选：覆盖助手正文内联 ` ```gen-ui ` 流式片段的默认 `InlineGenUiCard` 渲染器。
    */
   renderInlineGenUi?: (props: InlineGenUiRenderProps) => ReactNode
+  genUiOptions?: InlineGenUiOptions
   /**
    * 声明式 UI 的宿主扩展组件目录（经 `ChatMessageList` / `ChatUiProvider` 自动透传给内联卡片）。
    */

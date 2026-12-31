@@ -1,11 +1,23 @@
-import { useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import type { GenUiChrome } from '@yitom/contracts'
 import { GenUiSource } from '@yitom/genui-react'
-import { useChatUiContext, type InlineGenUiRenderProps } from '../chat/chat-ui-context.js'
+import { useChatUiContext, type InlineGenUiOptions, type InlineGenUiRenderProps } from '../chat/chat-ui-context.js'
 import { GenUiCard } from './gen-ui-card.js'
 import type { GenUiCardProps, GenUiCatalog, GenUiState } from './gen-ui-types.js'
 
-export interface InlineGenUiCardProps extends InlineGenUiRenderProps {
+// Incomplete JSONL fragments keep the same parsed snapshot. Build action
+// closures inside this boundary so they don't invalidate that fast path.
+const PreviewCard = memo(function PreviewCard({
+  sourceTitle, onAction, ...props
+}: GenUiCardProps & { sourceTitle: string }) {
+  const { onGenUiAction } = useChatUiContext()
+  return <GenUiCard {...props} onAction={onAction || onGenUiAction ? (action, payload) => {
+    onAction?.(action, payload)
+    onGenUiAction?.(action, payload, { cardId: props.result.id, title: sourceTitle })
+  } : undefined} />
+})
+
+export interface InlineGenUiCardProps extends InlineGenUiRenderProps, InlineGenUiOptions {
   catalog?: GenUiCatalog
   onCallTool?: GenUiCardProps['onCallTool']
   onAction?: (action: string, payload?: Record<string, unknown>) => void
@@ -30,6 +42,12 @@ export function InlineGenUiCard({
   closed,
   streaming,
   patches,
+  autoRepair,
+  strictComputed,
+  onTruncation,
+  onArrayTruncation,
+  onParseResult,
+  onDiagnostics,
   threadId = '',
   prompting,
   onSubmit,
@@ -45,14 +63,16 @@ export function InlineGenUiCard({
   className,
 }: InlineGenUiCardProps) {
   const {
+    genUiOptions,
     genUiCatalog,
     onGenUiCallTool,
-    onGenUiAction,
     onGenUiStateChange,
     getGenUiInitialState,
     renderMermaid,
   } = useChatUiContext()
 
+  const report = onParseResult ?? genUiOptions?.onParseResult
+  const diagnose = onDiagnostics ?? genUiOptions?.onDiagnostics
   const isStreaming = !closed && streaming
 
   const mergedCatalog = useMemo<GenUiCatalog | undefined>(() => {
@@ -67,20 +87,26 @@ export function InlineGenUiCard({
   )
 
   const effectiveOnCallTool = onCallTool ?? onGenUiCallTool
-  const effectiveOnStateChange =
+  const effectiveOnStateChange = useMemo(() =>
     onStateChange || onGenUiStateChange
       ? (s: GenUiState, rs: GenUiState) => {
           onStateChange?.(s, rs)
           onGenUiStateChange?.(cardId, s, rs)
         }
-      : undefined
+      : undefined, [cardId, onStateChange, onGenUiStateChange])
 
   return (
-    <GenUiSource cardId={cardId} raw={raw} closed={closed} patches={patches}
+    <GenUiSource key={threadId} cardId={cardId} raw={raw} closed={closed} patches={patches}
+      autoRepair={autoRepair ?? genUiOptions?.autoRepair}
+      onTruncation={onTruncation ?? genUiOptions?.onTruncation}
+      onArrayTruncation={onArrayTruncation ?? genUiOptions?.onArrayTruncation}
+      onDiagnostics={diagnose ? snapshot => diagnose({ ...snapshot, threadId }) : undefined}
+      onParseResult={report ? result => report(result, { cardId, threadId, closed }) : undefined}
       chrome={chrome} bare={bare} className={className}>
       {(present, title) => (
-        <GenUiCard
+        <PreviewCard
           result={present}
+          strictComputed={strictComputed ?? genUiOptions?.strictComputed}
           threadId={threadId}
           streaming={isStreaming}
           prompting={prompting}
@@ -89,10 +115,8 @@ export function InlineGenUiCard({
           catalog={mergedCatalog}
           onSubmit={onSubmit}
           onCallTool={effectiveOnCallTool}
-          onAction={onAction || onGenUiAction ? (action, payload) => {
-            onAction?.(action, payload)
-            onGenUiAction?.(action, payload, { cardId, title })
-          } : undefined}
+          sourceTitle={title}
+          onAction={onAction}
           renderHeaderActions={isStreaming ? undefined : renderHeaderActions}
           renderMermaid={renderMermaid}
           chrome={bare ? 'bare' : (chrome ?? present.chrome ?? 'minimal')}

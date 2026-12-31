@@ -4,7 +4,7 @@
 import { act, createElement, createRef, StrictMode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ChatMessageList, type ChatMessageListHandle, type ChatScrollSnapshot } from '@yitom/chat-ui'
+import { ChatMessageList, ChatUiProvider, InlineGenUiCard, type ChatMessageListHandle, type ChatScrollSnapshot } from '@yitom/chat-ui'
 import type { ChatMessage } from '@yitom/chat-core'
 
 ;(globalThis as unknown as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true
@@ -331,6 +331,30 @@ describe('ChatMessageList 通用列表', () => {
     }
   })
 
+  it('列表逐项覆盖内联卡片策略，保留 Provider 的诊断回调', async () => {
+    const report = vi.fn()
+    const messages = makeMessages(2)
+    const raw = JSON.stringify({ type: 'Text', props: { content: 'x'.repeat(8001) } })
+    const render = (reject: boolean) => act(async () => {
+      root.render(
+        <ChatUiProvider value={{ genUiOptions: { onParseResult: report, onTruncation: 'reject' } }}>
+          <ChatMessageList threadId="t1" messages={messages} pendingPermission={null}
+            genUiOptions={{ onTruncation: reject ? 'reject' : 'warn' }}
+            renderMessageFooter={m => m.role === 'agent'
+              ? <InlineGenUiCard threadId="t1" cardId={m.id} closed streaming={false} raw={raw} />
+              : null}
+          />
+        </ChatUiProvider>,
+      )
+    })
+    await render(false)
+    expect(container.textContent).toContain('数据不完整')
+    expect(container.textContent).not.toContain('已停止展示')
+    expect(report).toHaveBeenCalledWith(expect.anything(), { cardId: 'm02', threadId: 't1', closed: true })
+    await render(true)
+    expect(container.textContent).toContain('已停止展示')
+  })
+
   it('宿主尾部插槽按消息渲染，id 与原始消息对应且空值不占位', async () => {
     await renderList({
       messages: makeMessages(3),
@@ -385,6 +409,26 @@ describe('ChatMessageList 通用列表', () => {
     expect(snapshots.at(-1)).toBe(true)
   })
 
+  it('卡片收缩不冻结跟随，键盘上翻则保留阅读位置', async () => {
+    const pinned: boolean[] = []
+    await renderList({ onScrollSnapshot: (_, snapshot) => pinned.push(snapshot.pinned) })
+    const el = viewport()
+    Object.defineProperty(el, 'scrollHeight', { value: 3000, configurable: true })
+    Object.defineProperty(el, 'clientHeight', { value: 500, configurable: true })
+    const move = (top: number) => act(() => {
+      el.scrollTop = top
+      el.dispatchEvent(new Event('scroll'))
+    })
+    move(2500)
+    move(2100)
+    expect(pinned.at(-1)).toBe(true)
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageUp', bubbles: true }))
+    move(1800)
+    expect(pinned.at(-1)).toBe(false)
+    move(2500)
+    expect(pinned.at(-1)).toBe(true)
+  })
+
   it('用户上滑看历史后再发送：不抢回底部；点回到底部后恢复跟随', async () => {
     const base = makeMessages(6)
     await renderList({ messages: base })
@@ -406,6 +450,11 @@ describe('ChatMessageList 通用列表', () => {
     await renderList({ messages: withNewTurn })
     expect(scrollCalls).toEqual([])
     expect(el.scrollTop).toBe(800)
+
+    await renderList({ messages: [...withNewTurn, { id: 'late', role: 'agent', text: '延迟到达的回复', createdAt: 5100 }] })
+    expect(container.textContent).toContain('延迟到达的回复')
+    expect(el.scrollTop).toBe(800)
+    expect(scrollCalls).toEqual([])
 
     // 回到底部复位意图，下一回合重新贴底跟随
     const listRef = createRef<ChatMessageListHandle>()

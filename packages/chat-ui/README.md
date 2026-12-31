@@ -117,6 +117,7 @@ export function ExampleChat() {
 | `ChatEmptyState` | 空态卡片：图标 + 标题 + 说明 + 提示 + 操作 | `title` / `description` / `hint` / `action` / `icon` |
 | `ChatHistoryMenu` | 会话历史弹层：列表 + 新建 + 压缩/分叉/归档 | `entries` / `onSelect` / `onCreate` / `onCompact` / `onFork` / `onArchive` / `footer` |
 | `ChatSettingsMenu` | 会话参数弹层：分组单选（审批、思考深度等） | `settings`（`{ id, label, value, options, onChange }[]`）/ `nonDefault` / `open` |
+| `InlineGenUiCard` | 流式交互卡片，继承列表或 Provider 的 genUiOptions | `strictComputed` / `autoRepair` / `onTruncation` / `onArrayTruncation` / `onParseResult` / `onDiagnostics` |
 | `GenUiCard` | 声明式 GenUI 交互卡（33 种内置组件含安全 `SvgVisual` + 14 种零依赖 SVG 图表 + 端侧表达式联动 + `callTool` 工具回写 + 状态持久化） | `result` / `initialState` / `onStateChange` / `onCallTool` / `catalog` / `onSubmit` / `onAction` / `renderHeaderActions` / `onOpenInPane` / `renderMermaid` / `bare` / `zoomable` |
 | `ReactArtifactCard` | 隔离 React 产物卡（支持 `card` / `minimal` / `bare` 三档外壳、`initialHeight` 紧凑自适应高度与双向沙箱桥接） | `result` / `chrome` / `colorScheme` / `onCompile` / `onExport` / `onBuildError` / `onSubmit` / `onHostAction` / `onCallTool` / `onUpdateModelContext` / `onOpenLink` |
 | `ChatPlanCard` | 内置任务计划卡（步骤进度、前置依赖、挂起审批、关联工具/产物、单步重试/执行/跳过） | `entries` / `title` / `messages` / `compact` / `defaultOpen` / `onStepAction` / `onSelectTool` / `onSelectArtifact` |
@@ -260,6 +261,33 @@ export function ChatPanelShell({ connected, messages, threadId, draft, setDraft,
 - `@yitom/genui-react` 维护 33 类内置组件、14 种 SVG 图表及 React 渲染。可独立使用 `GenUI` 接收 JSONL 或 `GenUiCard` 接收已解析的数据。
 - 本包对接聊天上下文、线程、模型追问与宿主工具。原有子路径、回调格式与 Tailwind 扫描目录保持兼容。
 
+#### 扩展组件（GenUI 0.1.2 起）
+
+宿主直接依赖版本匹配的 `@yitom/genui-core` 和 `@yitom/genui-react`。下例把声明放在组件外，服务端可复用同一份 `library.inlinePrompt`。完整的数字表达式会保留数值类型。
+
+```tsx
+import { createGenUiLibrary } from '@yitom/genui-core'
+import { createGenUiCatalog } from '@yitom/genui-react'
+import { InlineGenUiCard } from '@yitom/chat-ui/gen-ui'
+
+const library = createGenUiLibrary({
+  Duration: { description: '播放时长', props: { minutes: { type: 'number' } } },
+})
+const catalog = createGenUiCatalog(library, {
+  Duration: ({ props }) => <strong>{props.minutes.toFixed(1)} 分钟</strong>,
+})
+
+export function Example() {
+  const raw = [
+    '{"state":{"episodes":3},"computed":{"total":"episodes * 24"}}',
+    '{"type":"Duration","props":{"minutes":"{{total}}"}}',
+  ].join('\n')
+  return <InlineGenUiCard cardId="duration" raw={raw} catalog={catalog} closed streaming={false} />
+}
+```
+
+流式卡片在同一个 `cardId` 下接收累计的 `raw`，生成时设置 `streaming={true}` 和 `closed={false}`。结束后再校验子节点引用。对整个聊天视图注册扩展时，将目录传给 `ChatUiProvider` 的 `value.genUiCatalog`。需要独立解析诊断时使用 `@yitom/genui-react` 的 `GenUI` 或 `GenUiSource` 上的 `onParseResult`。
+
 ### 5. 隔离 Artifact 与图解（`artifacts/`，对应 `@yitom/chat-ui/artifacts`）
 
 - `artifacts/sandbox-html.ts`：`ArtifactFrame` 与 `McpAppHost` 共用的隔离沙箱 HTML 组装底座（`<base>`/`<meta>` 剥离 + CSP 前置）。
@@ -277,3 +305,27 @@ export function ChatPanelShell({ connected, messages, threadId, draft, setDraft,
 - 原语：`primitives/button.tsx`、`primitives/dialog.tsx`、`primitives/tool-shell.tsx`、`chat/chat-history-menu.tsx`、`chat/chat-settings-menu.tsx` 基于 `@base-ui-components/react`（通过 `render` 属性组合，无直接 `@radix-ui/*` 依赖）。
 - 样式：消费方在全局 CSS 中引入 `@yitom/chat-ui/styles.css`、`streamdown/styles.css`、`katex/dist/katex.min.css` 与 `tw-animate-css`，并通过 `@source` 扫描 `@yitom/chat-ui/dist`。库入口本身不带 CSS 副作用 import，Node/SSR 导入安全。
 - 对等依赖：`react` / `react-dom` 为 `^19.2.0`；`@openuidev/react-lang` 为可选 peer（`^1.2.1`）。
+
+### 内联卡片策略
+
+在 `ChatUiProvider` 的 value 或 `ChatMessageList` 上设置 `genUiOptions`。单独使用 `InlineGenUiCard` 时，将各选项直接作为 props 传入。卡片、列表、Provider 按此顺序逐项取值，显式传入 `false` 可关闭继承的功能。
+
+```tsx
+import type { InlineGenUiOptions } from '@yitom/chat-ui/core'
+
+const genUiOptions: InlineGenUiOptions = {
+  strictComputed: true,
+  autoRepair: true,
+  onTruncation: 'reject',
+  onDiagnostics({ threadId, cardId, rejected, patchErrors }) {
+    if (rejected || patchErrors.length) console.warn(threadId, cardId, rejected, patchErrors.map(e => e.index))
+  },
+  onParseResult(result, { threadId, cardId, closed }) {
+    if (closed && result.diagnostics.length) {
+      console.warn(threadId, cardId, result.diagnostics.map(issue => issue.code))
+    }
+  },
+}
+```
+
+默认保留兼容计算和截断警告。只要求数组完整时可用 `onArrayTruncation: 'reject'`。任一适用的拒绝策略都会阻止展示。解析回调报告 Patch 和修复前的原始结果，可能包含业务数据。`onDiagnostics` 额外报告最终截断、展示拒绝、补丁失败下标和修复记录，恢复正常后也会通知。自动修复只在流结束并应用 Patch 后执行。自行替换渲染器时，使用 `InlineGenUiCard` 可继续继承上述配置。

@@ -2,6 +2,8 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createGenUiLibrary } from '@yitom/genui-core'
+import { createGenUiCatalog } from '@yitom/genui-react'
 import { ChatUiProvider } from '../chat/chat-ui-context.js'
 import { InlineGenUiCard } from './gen-ui-inline-card.js'
 import type { GenUiComponentProps } from './gen-ui-types.js'
@@ -27,6 +29,103 @@ describe('InlineGenUiCard', () => {
       root.unmount()
     })
     container.remove()
+  })
+
+  it('skips card rerenders for 100 incomplete fragments with stable host callbacks', () => {
+    const paint = vi.fn(() => <strong>预览</strong>)
+    const catalog = { Probe: paint }
+    const onAction = vi.fn()
+    const first = JSON.stringify({ type: 'Probe', props: {} }) + '\n'
+    const render = (raw: string) => act(() => root.render(
+      <InlineGenUiCard threadId="t" cardId="a" closed={false} streaming raw={raw}
+        catalog={catalog} onAction={onAction} />,
+    ))
+    render(first)
+    const count = paint.mock.calls.length
+    expect(count).toBeGreaterThan(0)
+    for (let n = 1; n <= 100; n++) render(first + '{"type":"Text","props":{"content":"' + 'x'.repeat(n))
+    expect(paint).toHaveBeenCalledTimes(count)
+    render(first + JSON.stringify({ type: 'Text', props: { content: '下一行' } }) + '\n')
+    expect(container.textContent).toContain('下一行')
+  })
+
+  it('reports final patch diagnostics with thread identity, including recovery', () => {
+    const report = vi.fn()
+    const render = (broken: boolean) => act(() => root.render(
+      <ChatUiProvider value={{ genUiOptions: { onDiagnostics: report } }}>
+        <InlineGenUiCard cardId="card" threadId="abc" closed streaming={false}
+          raw={JSON.stringify({ id: 'line', type: 'Text', props: { content: '正文' } })}
+          patches={broken ? [{ kind: 'gen-ui-patch', schemaVersion: 1, targetId: 'card',
+            patch: { removeElements: ['line'] } }] : []} />
+      </ChatUiProvider>,
+    ))
+    render(true)
+    render(true)
+    expect(report).toHaveBeenCalledTimes(1)
+    expect(report.mock.calls[0][0]).toMatchObject({ cardId: 'card', threadId: 'abc', patchErrors: [{ index: 0 }] })
+    render(false)
+    expect(report.mock.calls[1][0].patchErrors).toEqual([])
+  })
+
+  it('reports the raw parse once and lets one card override the provider limits', () => {
+    const rows = Array.from({ length: 600 }, (_, i) => ({ x: String(i), y: i }))
+    const raw = JSON.stringify({ type: 'Chart', props: { chartType: 'doughnut', rows } })
+    const report = vi.fn()
+    const render = (warn = false) => act(() => root.render(
+      <ChatUiProvider value={{ genUiOptions: { autoRepair: true, onTruncation: 'reject', onParseResult: report } }}>
+        <InlineGenUiCard cardId="plot" threadId="chat" raw={raw} closed streaming={false}
+          onTruncation={warn ? 'warn' : undefined} />
+      </ChatUiProvider>,
+    ))
+    render()
+    expect(container.textContent).toContain('已停止展示')
+    expect(report).toHaveBeenCalledWith(expect.anything(), { cardId: 'plot', threadId: 'chat', closed: true })
+    render(true)
+    expect(report).toHaveBeenCalledTimes(1)
+    expect(container.textContent).toContain('原始输入 600 条')
+    expect(container.querySelector('[data-chart-type="donut"]')).toBeTruthy()
+  })
+
+  it('inherits strict computation, supports explicit false and recovers after interaction', () => {
+    const raw = JSON.stringify({ type: 'Stack', computed: { rate: '10 / (open ? 2 : 0)' }, children: [
+      { type: 'Switch', props: { id: 'open', label: '启用' } },
+      { type: 'Metric', props: { label: '比率', value: '{{rate}}' } },
+    ] })
+    const render = (strictComputed?: boolean) => act(() => root.render(
+      <ChatUiProvider value={{ genUiOptions: { strictComputed: true } }}>
+        <InlineGenUiCard cardId="rate" raw={raw} threadId="chat" closed streaming={false} strictComputed={strictComputed} />
+      </ChatUiProvider>,
+    ))
+    render(false)
+    expect(container.textContent).not.toContain('除数')
+    render()
+    expect(container.textContent).toContain('除数')
+    act(() => container.querySelector<HTMLButtonElement>('[role=switch]')!.click())
+    expect(container.textContent).toContain('比率5')
+    expect(container.textContent).not.toContain('除数')
+  })
+
+  it('streams a typed extension through the chat catalog and keeps valid siblings after bad input', () => {
+    const library = createGenUiLibrary({
+      Duration: { description: '播放时长', props: { minutes: { type: 'number' } } },
+    })
+    const catalog = createGenUiCatalog(library, {
+      Duration: ({ props }) => <strong>{props.minutes.toFixed(1)} min</strong>,
+    })
+    const render = (raw: string, closed = false) => act(() => root.render(
+      <ChatUiProvider value={{ genUiCatalog: catalog }}>
+        <InlineGenUiCard cardId="typed" threadId="thread" raw={raw} closed={closed} streaming={!closed} />
+      </ChatUiProvider>,
+    ))
+    const source = '{"state":{"n":3},"computed":{"total":"n*24"}}\n' +
+      '{"type":"Duration","props":{"minutes":"{{total}}"}}\n'
+    render(source + '{"type":"Duration",')
+    expect(container.textContent).toContain('72.0 min')
+    expect(container.querySelector('[inert]')).not.toBeNull()
+    render(source + '{"type":"Duration","props":{"minutes":"oops"}}', true)
+    expect(container.querySelector('[inert]')).toBeNull()
+    expect(container.textContent).toContain('72.0 min')
+    expect(container.textContent).toContain('Duration 参数不完整或类型不匹配')
   })
 
   it('progresses from skeleton to streaming partial elements to interactive card and forwards context handlers', async () => {
